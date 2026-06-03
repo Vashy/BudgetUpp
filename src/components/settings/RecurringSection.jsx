@@ -3,12 +3,12 @@ import { useT } from '../../i18n/index.jsx'
 import { useApp } from '../../state/app.jsx'
 import { useRecurringTemplates } from '../../hooks/useRecurringTemplates.js'
 import { useCategories } from '../../hooks/useCategories.js'
-import { deleteRecurringTemplate, materializeDueRecurring, saveRecurringTemplate } from '../../db/queries.js'
-import { eurosToCents, formatDate, formatEuro } from '../../utils/formatters.js'
+import { deleteRecurringTemplate, saveRecurringTemplate } from '../../db/queries.js'
+import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
+import { CADENCES } from '../../constants.js'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
-const INTERVALS = [4, 8, 52, 104]
 const FIELD = 'bg-slate-900 rounded-xl px-3 py-3 outline-none focus:ring-2 ring-emerald-500'
 
 function RecurringEditor({ template, onClose }) {
@@ -20,7 +20,7 @@ function RecurringEditor({ template, onClose }) {
   )
   const [categoryId, setCategoryId] = useState(template?.categoryId || categories[0]?.id || 'altro')
   const [note, setNote] = useState(template?.note || '')
-  const [intervalWeeks, setIntervalWeeks] = useState(template?.intervalWeeks || 4)
+  const [intervalMonths, setIntervalMonths] = useState(template?.intervalMonths || 1)
   const [active, setActive] = useState(template?.active ?? true)
 
   async function save() {
@@ -29,10 +29,8 @@ function RecurringEditor({ template, onClose }) {
       amount: eurosToCents(amount),
       categoryId,
       note: note.trim(),
-      intervalWeeks: Number(intervalWeeks),
+      intervalMonths: Number(intervalMonths),
       active,
-      anchorDate: template?.anchorDate,
-      nextDueDate: template?.nextDueDate,
     })
     reload()
     onClose()
@@ -52,10 +50,10 @@ function RecurringEditor({ template, onClose }) {
         <input className={FIELD} placeholder={t('form.note')} value={note} onChange={(e) => setNote(e.target.value)} />
         <label className="flex flex-col gap-1">
           <span className="text-sm text-slate-400">{t('settings.recurrenceLabel')}</span>
-          <select className={FIELD} value={intervalWeeks} onChange={(e) => setIntervalWeeks(e.target.value)}>
-            {INTERVALS.map((w) => (
-              <option key={w} value={w}>
-                {t('recurrence.' + w)}
+          <select className={FIELD} value={intervalMonths} onChange={(e) => setIntervalMonths(e.target.value)}>
+            {CADENCES.map((n) => (
+              <option key={n} value={n}>
+                {t('recurrence.' + n)}
               </option>
             ))}
           </select>
@@ -80,11 +78,6 @@ export default function RecurringSection() {
   const { map } = useCategories()
   const [editing, setEditing] = useState(null)
 
-  async function confirmDue() {
-    const n = await materializeDueRecurring()
-    reload()
-    showToast(t('toast.recurringAdded', { count: n }))
-  }
   async function toggle(tp) {
     await saveRecurringTemplate({ ...tp, active: !tp.active })
     reload()
@@ -106,12 +99,10 @@ export default function RecurringSection() {
           </button>
         }
       >
-        <button onClick={confirmDue} className="rounded-xl py-2.5 bg-indigo-600/80 font-medium text-sm">
-          {t('settings.confirmRecurring')}
-        </button>
         <ul className="flex flex-col rounded-xl overflow-hidden divide-y divide-slate-800 bg-slate-800/40">
           {templates.map((tp) => {
             const cat = map[tp.categoryId]
+            const months = tp.intervalMonths || 1
             return (
               <li key={tp.id} className="flex items-center gap-3 p-3">
                 <button
@@ -125,7 +116,8 @@ export default function RecurringSection() {
                 <span className="flex-1 min-w-0">
                   <span className="block truncate">{tp.note || cat?.name || '—'}</span>
                   <span className="block text-xs text-slate-500">
-                    {t('recurrence.' + tp.intervalWeeks)} · {t('settings.nextDue', { date: formatDate(tp.nextDueDate) })}
+                    {t('recurrence.' + months)}
+                    {months > 1 && ` · ${t('settings.perMonthApprox', { amount: formatEuro(monthlyAmount(tp.amount, months)) })}`}
                   </span>
                 </span>
                 <span className="font-semibold whitespace-nowrap">{formatEuro(tp.amount)}</span>

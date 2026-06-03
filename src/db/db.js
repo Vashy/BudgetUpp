@@ -59,9 +59,21 @@ export function getDB() {
         // Default settings (key-value). Namespaced: pref.* user prefs, meta.* housekeeping.
         const settings = tx.objectStore('settings')
         settings.put({ key: 'pref.currency', value: 'EUR' })
-        settings.put({ key: 'pref.annualLimit', value: 0 })
       },
     })
   }
   return dbPromise
+}
+
+// Wipe all stores and re-seed defaults (categories + currency), in one transaction.
+// Use this to start fresh — works while the app is open, with no DB-delete / connection
+// gymnastics (deleteDatabase is blocked by the app's live connection).
+export async function resetData() {
+  const db = await getDB()
+  const tx = db.transaction(STORES, 'readwrite')
+  for (const store of STORES) await tx.objectStore(store).clear()
+  const categories = tx.objectStore('categories')
+  for (const c of SEED_CATEGORIES) categories.put(c)
+  tx.objectStore('settings').put({ key: 'pref.currency', value: 'EUR' })
+  await tx.done
 }

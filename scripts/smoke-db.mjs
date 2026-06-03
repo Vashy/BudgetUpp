@@ -5,6 +5,8 @@ import {
   getCategories,
   getCategoriesMap,
   getSetting,
+  saveIncome,
+  getIncomes,
   saveExpense,
   getExpenses,
   getExpensesForMonth,
@@ -13,10 +15,10 @@ import {
   deleteCategory,
   saveRecurringTemplate,
   getRecurringTemplates,
-  materializeDueRecurring,
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
-import { addWeeks, todayLocale } from '../src/utils/formatters.js'
+import { resetData } from '../src/db/db.js'
+import { monthlyAmount, todayLocale } from '../src/utils/formatters.js'
 
 let pass = 0
 let fail = 0
@@ -33,26 +35,21 @@ function check(name, cond) {
 const cats = await getCategories()
 check('8 seed categories', cats.length === 8)
 check('Altro seeded with sentinel id', cats.some((c) => c.id === 'altro' && c.name === 'Altro'))
-check('pref.annualLimit defaults to 0', (await getSetting('pref.annualLimit')) === 0)
 check('pref.currency defaults to EUR', (await getSetting('pref.currency')) === 'EUR')
 
 const today = todayLocale()
 const y = Number(today.slice(0, 4))
 const m = Number(today.slice(5, 7))
 
+// ── variable expense + category reassign ──
 const e = await saveExpense({ amount: 1234, categoryId: 'cibo', note: 'test', date: today })
-const month = await getExpensesForMonth(y, m)
-check('expense lands in current month', month.some((x) => x.id === e.id && x.amount === 1234))
-
-await setOverride(y, m, 50000)
-check('override round-trips via index', (await getOverride(y, m)) === 50000)
-
+check('expense lands in current month', (await getExpensesForMonth(y, m)).some((x) => x.id === e.id))
 await deleteCategory('cibo')
-const map = await getCategoriesMap()
-check('deleted category gone', !map['cibo'])
-const month2 = await getExpensesForMonth(y, m)
-check('orphan expense reassigned to Altro', month2.find((x) => x.id === e.id)?.categoryId === 'altro')
-
+check('deleted category gone', !(await getCategoriesMap())['cibo'])
+check(
+  'orphan expense reassigned to Altro',
+  (await getExpensesForMonth(y, m)).find((x) => x.id === e.id)?.categoryId === 'altro',
+)
 let blocked = false
 try {
   await deleteCategory('altro')
@@ -61,24 +58,30 @@ try {
 }
 check('Altro is non-deletable', blocked)
 
-const tpl = await saveRecurringTemplate({ amount: 9999, categoryId: 'casa', note: 'affitto', intervalWeeks: 4 })
-check('recurring template gets nextDueDate + intervalWeeks', !!tpl.nextDueDate && tpl.intervalWeeks === 4)
-check('recurring template listed', (await getRecurringTemplates()).length === 1)
+// ── monthly amortization helper ──
+check('monthlyAmount annual /12', monthlyAmount(120000, 12) === 10000)
+check('monthlyAmount quarterly /3', monthlyAmount(300000, 3) === 100000)
+check('monthlyAmount monthly /1', monthlyAmount(200000, 1) === 200000)
 
-// ── recurrence materialization (cursor + catch-up) ──
-const past = addWeeks(today, -9) // 9 weeks ago → 4-week cadence yields 3 due occurrences
-const r = await saveRecurringTemplate({
-  amount: 700,
-  categoryId: 'altro',
-  note: 'catchup',
-  intervalWeeks: 4,
-  anchorDate: past,
-  nextDueDate: past,
-})
-await materializeDueRecurring()
-check('re-running materialize is a no-op (idempotent)', (await materializeDueRecurring()) === 0)
-const mine = (await getExpenses()).filter((e) => e.recurringId === r.id).length
-check('back-dated 4-week template caught up 3 occurrences', mine === 3)
+// ── derived budget (replicates useBudget) ──
+await saveIncome({ name: 'Stipendio', amount: 200000, intervalMonths: 1 }) // 2000/mo
+await saveIncome({ name: 'Freelance', amount: 300000, intervalMonths: 3 }) // 1000/mo
+await saveRecurringTemplate({ amount: 80000, categoryId: 'altro', note: 'Affitto', intervalMonths: 1 }) // 800/mo
+await saveRecurringTemplate({ amount: 120000, categoryId: 'altro', note: 'Assicurazione', intervalMonths: 12 }) // 100/mo
+const mIncome = (await getIncomes()).filter((i) => i.active).reduce((s, i) => s + monthlyAmount(i.amount, i.intervalMonths), 0)
+const mFixed = (await getRecurringTemplates()).filter((r) => r.active).reduce((s, r) => s + monthlyAmount(r.amount, r.intervalMonths), 0)
+check('monthly income amortized = 3000', mIncome === 300000)
+check('monthly fixed amortized = 900', mFixed === 90000)
+const derived = mIncome - mFixed
+check('derived budget = 2100', derived === 210000)
+
+// ── override acts as a manual cap ──
+await setOverride(y, m, 150000)
+const ov = await getOverride(y, m)
+check('override caps the budget at 1500', (ov != null ? ov : derived) === 150000)
+
+// ── recurring is NOT materialized into the expense list ──
+check('no expense carries a recurringId', (await getExpenses()).every((x) => !x.recurringId))
 
 // ── backup round-trip ──
 const dump = await exportAll()
@@ -90,11 +93,17 @@ check(
   ),
 )
 check('validateBackup rejects wrong version', !validateBackup({ version: 2 }))
-const beforeCount = (await getExpenses()).length
+const before = (await getExpenses()).length
 await saveExpense({ amount: 500, categoryId: 'altro', date: today })
-check('expense added before restore', (await getExpenses()).length === beforeCount + 1)
+check('expense added before restore', (await getExpenses()).length === before + 1)
 await importAll(dump)
-check('importAll restores snapshot exactly', (await getExpenses()).length === beforeCount)
+check('importAll restores snapshot exactly', (await getExpenses()).length === before)
+
+// ── reset ──
+await resetData()
+check('resetData clears expenses', (await getExpenses()).length === 0)
+check('resetData clears incomes', (await getIncomes()).length === 0)
+check('resetData re-seeds 8 categories', (await getCategories()).length === 8)
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

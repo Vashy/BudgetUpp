@@ -22,24 +22,26 @@ The smoke script substitutes for click-testing the data layer (no browser availa
 
 Bottom-tab PWA, three screens via state-based tab nav (no router). Shared app glue — a data-version `reload()` trigger that hooks depend on to refetch after mutations, a toast, and the global expense add/edit modal — lives in `src/state/app.jsx` (`useApp`). Layout: `components/` (+ `components/settings/`), `db/`, `hooks/`, `i18n/`, `state/`, `utils/`. Data hooks (`useBudget`, `useCategories`, `useMonthExpenses`, …) re-query whenever `dataVersion` bumps.
 
-**Data layer (`src/db/`)** — IndexedDB `budget-app`, all CRUD funnels through `queries.js`; store setup in `db.js`; backup logic isolated in `backup.js`. Stores: `incomes`, `settings` (key-value), `monthly_overrides`, `categories` (emoji-prepopulated), `expenses`, `recurring_templates`. Settings keys are namespaced: `pref.*` = user preferences (`pref.annualLimit`, `pref.currency`), `meta.*` = app housekeeping (`meta.lastExportDate`, `meta.reminderSnoozedUntil`).
+**Data layer (`src/db/`)** — IndexedDB `budget-app`, all CRUD funnels through `queries.js`; store setup in `db.js`; backup logic isolated in `backup.js`. Stores: `incomes`, `settings` (key-value), `monthly_overrides`, `categories` (emoji-prepopulated), `expenses`, `recurring_templates`. Settings keys are namespaced: `pref.*` = user preferences (`pref.currency`), `meta.*` = app housekeeping (`meta.lastExportDate`, `meta.reminderSnoozedUntil`).
 
-**Core budget math** — the central derived value is `remaining`, recomputed live:
+**Core budget math** — cashflow model; central value `remaining`, recomputed live in `hooks/useBudget.js` (all cents):
 ```
-monthlyLimit = override(year, month) ?? annualLimit / 12
-remaining    = monthlyLimit - sum(expenses in current month)
+monthlyIncome = Σ active incomes   amount / intervalMonths
+monthlyFixed  = Σ active recurring amount / intervalMonths
+monthlyBudget = override(year, month) ?? (monthlyIncome − monthlyFixed)
+remaining     = monthlyBudget − Σ (variable) expenses this month
 ```
-Lives in `hooks/useBudget.js`. The annual limit is stored once; per-month overrides are sparse — never persist all 12 months, fall back to `annualLimit / 12`.
+Budget is **auto-derived** from income minus fixed costs; a per-month override is an optional manual **cap** on top. No `annualLimit`.
 
 ### Invariants that span files
-- **Money is integer cents everywhere.** `amount`, `limit`, `annualLimit` stored as integers (€12,34 → `1234`). Convert euro↔cents only at input/display in `utils/formatters.js`. Never sum floats.
-- **IDs are `crypto.randomUUID()` strings** (explicit keyPath, not `autoIncrement`) so backup round-trips and `categoryId`/`recurringId` refs stay stable across import.
-- **`annualLimit` is stored** (settings key `pref.annualLimit`), **monthly is derived.** Default `0` — never `NaN`. Don't store monthly limits except as explicit overrides. When `annualLimit === 0`, dashboard shows an "imposta budget" empty-state. `totalIncome` is informational only; it does NOT feed `remaining`.
-- **Recurrence is interval-based** (`recurring_templates.intervalWeeks`: 4/8/52/104 weeks, extensible via a list — no hardcoded "monthly"). `nextDueDate` is the scheduling cursor; a template is *due* when `todayLocale() >= nextDueDate`. Materialize loops while due, creating an `expense` (`recurringId` set, `date = nextDueDate`) and advancing `nextDueDate += intervalWeeks*7` days — this catches up missed periods AND is the idempotency mechanism (re-run is a no-op once cursor passes today). Banner + Settings "Conferma ricorrenti" act on due templates. NB: weeks ≠ calendar months (monthly = 28-day cadence).
+- **Money is integer cents everywhere.** `amount`, `limit` (override) stored as integers (€12,34 → `1234`). Convert euro↔cents only at input/display in `utils/formatters.js`. Never sum floats.
+- **IDs are `crypto.randomUUID()` strings** (explicit keyPath, not `autoIncrement`) so backup round-trips and `categoryId` refs stay stable across import. (Seeded categories use fixed slug ids; `altro` is the sentinel.)
+- **Budget is auto-derived, not stored.** `monthlyBudget = (Σ active income − Σ active fixed)` amortized, optionally overridden per month (`monthly_overrides` = the manual cap). Income **funds** the budget; fixed costs **reduce** it. Empty-state when nothing is configured (no income/fixed/override).
+- **Cadence is in months** — `intervalMonths` on both `incomes` and `recurring_templates`; supported `1/2/3/6/12/24` in `src/constants.js` (`CADENCES`), extensible. Monthly contribution = `amount / intervalMonths` (`monthlyAmount()`) — amortized/smoothed (annual bill → 1/12 each month). **Recurring expenses are fixed costs that feed the budget; they are NOT materialized into the expense list** (no `recurringId`, no cursor, no due banner). The `expenses` store holds only ad-hoc/variable spending.
 - **Category delete reassigns** referencing expenses to `📦 Altro`; "Altro" is the non-deletable fallback sink.
 - **Backup reminder** is driven by two `settings` keys: `meta.lastExportDate` and `meta.reminderSnoozedUntil` (both `YYYY-MM-DD`). Show banner when `daysSinceExport > 3 && !isSnoozed`. Manual export updates `meta.lastExportDate`; never auto-export silently.
 - **Backup import is destructive** — but **validate first** (`version === 1`, every store is an array) BEFORE touching the DB, then clear+reinsert all stores in a **single idb transaction** so a mid-insert failure rolls back instead of leaving data wiped. Confirm before running. Export JSON has `version: 1` envelope with every store as a top-level array.
-- **Calendar dates use local time, never `toISOString().slice(0,10)`** (UTC → off-by-one near midnight in UTC+1/+2). Use `todayLocale()` in `utils/formatters.js`. Applies to backup reminder, recurrence due-detection, and `date = today`.
+- **Calendar dates use local time, never `toISOString().slice(0,10)`** (UTC → off-by-one near midnight in UTC+1/+2). Use `todayLocale()` in `utils/formatters.js`. Applies to backup reminder and `date = today`.
 - **Clone expense** copies amount/category/note with `date = today`. Reachable from list swipe-right, detail modal, and form "Salva e clona".
 - **i18n**: all UI strings go through `useT()` → `t('namespace.key')`, sourced from `src/i18n/locales/it.json` (lightweight custom context, zero deps). Adding a language = drop `en.json`. Category names are user data, NOT catalog keys. Number/date/currency formatting stays in `utils/formatters.js`.
 
@@ -53,7 +55,7 @@ Lives in `hooks/useBudget.js`. The annual limit is stored once; per-month overri
 - Italian UI via i18n catalog; currency EUR formatted `€ 1.234,56` (`formatEuro(cents)` in `utils/formatters.js`).
 - Mobile-first 375–430px.
 - Month-navigation arrows (`< >`) inspect past months **without** changing the working "current" month.
-- `remaining / monthlyLimit` color: green `≥ 50%`, orange `≥ 20% && < 50%`, red `< 20%` (incl. negative / over-budget).
+- `remaining / monthlyBudget` color: green `≥ 50%`, orange `≥ 20% && < 50%`, red `< 20%` (incl. negative / over-budget).
 
 ## Build order
 Follow spec §"Implementation order": scaffold → **i18n skeleton** → `db.js`/`queries.js` → `useBudget.js` → Dashboard → ExpenseForm → ExpenseList → Settings → backup → recurring/month-nav → PWA manifest+SW+install test.

@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useT } from '../i18n/index.jsx'
 import { useApp } from '../state/app.jsx'
 import { downloadBackup, importAll, validateBackup } from '../db/backup.js'
+import { resetData } from '../db/db.js'
 import Section from './settings/Section.jsx'
 
 export default function BackupRestore() {
@@ -39,6 +40,13 @@ export default function BackupRestore() {
     showToast(t('backup.importDone'))
   }
 
+  async function onReset() {
+    if (!window.confirm(t('backup.resetConfirm'))) return
+    await resetData()
+    reload()
+    showToast(t('backup.resetDone'))
+  }
+
   return (
     <Section title={t('backup.title')}>
       <div className="flex flex-col gap-2">
@@ -50,6 +58,9 @@ export default function BackupRestore() {
         </button>
         <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={onFile} />
         <p className="text-xs text-slate-500 pt-1 leading-relaxed">{t('backup.localOnly')}</p>
+        <button onClick={onReset} className="mt-3 rounded-xl py-3 bg-rose-600/80 font-medium text-sm">
+          {t('backup.reset')}
+        </button>
       </div>
     </Section>
   )

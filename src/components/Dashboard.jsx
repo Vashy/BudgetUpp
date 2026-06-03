@@ -3,7 +3,6 @@ import { useT } from '../i18n/index.jsx'
 import { useApp } from '../state/app.jsx'
 import { useBudget } from '../hooks/useBudget.js'
 import { useCategories } from '../hooks/useCategories.js'
-import { useRecurringDue } from '../hooks/useRecurringDue.js'
 import { useBackupReminder } from '../hooks/useBackupReminder.js'
 import { downloadBackup, snoozeReminder } from '../db/backup.js'
 import { formatDate, formatEuro } from '../utils/formatters.js'
@@ -13,7 +12,7 @@ const MONTHS = [
   'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre',
 ]
 
-// Color of `remaining` by how much of the limit is left.
+// Color of `remaining` by how much of the budget is left.
 function colorFor(ratio) {
   if (ratio >= 0.5) return { text: 'text-emerald-400', bar: 'bg-emerald-500' }
   if (ratio >= 0.2) return { text: 'text-amber-400', bar: 'bg-amber-500' }
@@ -28,7 +27,6 @@ export default function Dashboard({ onNavigate }) {
   const budget = useBudget(year, month)
   const { map } = useCategories()
   const { openExpenseForm, reload, showToast } = useApp()
-  const dueCount = useRecurringDue()
   const reminder = useBackupReminder()
 
   async function exportNow() {
@@ -41,7 +39,6 @@ export default function Dashboard({ onNavigate }) {
     reload()
   }
 
-  // Inspect another month without changing today's "working" month elsewhere.
   function shift(delta) {
     let m = month + delta
     let y = year
@@ -56,8 +53,8 @@ export default function Dashboard({ onNavigate }) {
     setYear(y)
   }
 
-  const ratio = budget.monthlyLimit > 0 ? budget.remaining / budget.monthlyLimit : 0
-  const spentRatio = budget.monthlyLimit > 0 ? Math.min(1, budget.spentThisMonth / budget.monthlyLimit) : 0
+  const ratio = budget.monthlyBudget > 0 ? budget.remaining / budget.monthlyBudget : 0
+  const spentRatio = budget.monthlyBudget > 0 ? Math.min(1, budget.spentThisMonth / budget.monthlyBudget) : 0
   const c = colorFor(ratio)
   const latest = (budget.expenses || []).slice(0, 10)
   const navBtn = 'w-9 h-9 rounded-full bg-slate-800 text-xl leading-none flex items-center justify-center'
@@ -91,15 +88,6 @@ export default function Dashboard({ onNavigate }) {
         </div>
       )}
 
-      {dueCount > 0 && (
-        <div className="rounded-xl bg-indigo-500/15 border border-indigo-500/30 p-3 flex items-center justify-between gap-3">
-          <span className="text-sm">{t('dashboard.recurringBanner', { count: dueCount })}</span>
-          <button onClick={() => onNavigate('settings')} className="text-indigo-300 font-medium text-sm shrink-0">
-            {t('dashboard.manage')}
-          </button>
-        </div>
-      )}
-
       {budget.hasBudget ? (
         <section className="rounded-2xl bg-slate-800 p-6 min-h-[35vh] flex flex-col justify-center gap-3">
           <p className="text-slate-400 text-sm">{t('dashboard.remainingLabel')}</p>
@@ -107,7 +95,7 @@ export default function Dashboard({ onNavigate }) {
           <p className="text-slate-400 text-sm">
             {t('dashboard.spentOf', {
               spent: formatEuro(budget.spentThisMonth),
-              limit: formatEuro(budget.monthlyLimit),
+              limit: formatEuro(budget.monthlyBudget),
             })}
           </p>
           <div className="h-2 rounded-full bg-slate-700 overflow-hidden">
@@ -123,14 +111,18 @@ export default function Dashboard({ onNavigate }) {
         </section>
       )}
 
-      <section className="rounded-2xl bg-slate-800/60 p-4 grid grid-cols-2 gap-3 text-sm">
+      <section className="rounded-2xl bg-slate-800/60 p-4 grid grid-cols-3 gap-2 text-sm">
         <div>
           <p className="text-slate-400">{t('dashboard.income')}</p>
-          <p className="font-semibold">{formatEuro(budget.totalIncome)}</p>
+          <p className="font-semibold text-emerald-300">{formatEuro(budget.monthlyIncome)}</p>
         </div>
         <div>
-          <p className="text-slate-400">{t('dashboard.limit')}</p>
-          <p className="font-semibold">{formatEuro(budget.monthlyLimit)}</p>
+          <p className="text-slate-400">{t('dashboard.fixed')}</p>
+          <p className="font-semibold text-rose-300">{formatEuro(budget.monthlyFixed)}</p>
+        </div>
+        <div>
+          <p className="text-slate-400">{t('dashboard.budget')}{budget.isOverridden ? ' *' : ''}</p>
+          <p className="font-semibold">{formatEuro(budget.monthlyBudget)}</p>
         </div>
       </section>
 

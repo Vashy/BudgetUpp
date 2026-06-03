@@ -1,5 +1,5 @@
 import { getDB, ALTRO_ID } from './db.js'
-import { addWeeks, todayLocale } from '../utils/formatters.js'
+import { todayLocale } from '../utils/formatters.js'
 
 const uid = () => crypto.randomUUID()
 
@@ -30,6 +30,7 @@ export async function saveIncome(income) {
     name: income.name ?? '',
     amount: income.amount ?? 0, // cents
     active: income.active ?? true,
+    intervalMonths: income.intervalMonths ?? 1, // cadence: 1=monthly … 12=yearly
   }
   await (await getDB()).put('incomes', row)
   return row
@@ -144,17 +145,16 @@ export async function getRecurringTemplates() {
   return (await getDB()).getAll('recurring_templates')
 }
 
+// Recurring = fixed monthly costs. They feed the budget (amortized by intervalMonths);
+// they are NOT materialized into the expense list.
 export async function saveRecurringTemplate(tpl) {
-  const anchor = tpl.anchorDate || todayLocale()
   const row = {
     id: tpl.id || uid(),
     amount: tpl.amount ?? 0, // cents
     categoryId: tpl.categoryId || ALTRO_ID,
     note: tpl.note ?? '',
     active: tpl.active ?? true,
-    intervalWeeks: tpl.intervalWeeks ?? 4,
-    anchorDate: anchor,
-    nextDueDate: tpl.nextDueDate || anchor,
+    intervalMonths: tpl.intervalMonths ?? 1, // cadence: 1=monthly … 12=yearly
   }
   await (await getDB()).put('recurring_templates', row)
   return row
@@ -162,36 +162,4 @@ export async function saveRecurringTemplate(tpl) {
 
 export async function deleteRecurringTemplate(id) {
   await (await getDB()).delete('recurring_templates', id)
-}
-
-// Materialize every due recurring template into real expenses, advancing each cursor
-// past today. Catches up missed periods; idempotent (re-running is a no-op once the
-// cursor is in the future). Returns the number of expenses created.
-export async function materializeDueRecurring() {
-  const today = todayLocale()
-  const db = await getDB()
-  const templates = await db.getAll('recurring_templates')
-  let created = 0
-  for (const tpl of templates) {
-    if (!tpl.active) continue
-    let next = tpl.nextDueDate
-    let guard = 0
-    let changed = false
-    while (today >= next && guard < 600) {
-      await db.put('expenses', {
-        id: crypto.randomUUID(),
-        date: next,
-        amount: tpl.amount,
-        categoryId: tpl.categoryId,
-        note: tpl.note,
-        recurringId: tpl.id,
-      })
-      created += 1
-      next = addWeeks(next, tpl.intervalWeeks)
-      guard += 1
-      changed = true
-    }
-    if (changed) await db.put('recurring_templates', { ...tpl, nextDueDate: next })
-  }
-  return created
 }

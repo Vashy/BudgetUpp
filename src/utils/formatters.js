@@ -55,7 +55,9 @@ export function addDays(ymd, days) {
   return todayLocale(d)
 }
 
-// Add N weeks to a 'YYYY-MM-DD' — used by recurrence scheduling.
-export function addWeeks(ymd, weeks) {
-  return addDays(ymd, weeks * 7)
+// Monthly contribution (cents) of an amount that recurs every `intervalMonths` months.
+// e.g. €1200 annual (12) → €100/month. Exact, smooth, extensible to any N.
+export function monthlyAmount(cents, intervalMonths) {
+  const n = Number(intervalMonths) || 1
+  return Math.round((Number(cents) || 0) / n)
 }

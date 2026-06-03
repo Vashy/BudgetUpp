@@ -21,17 +21,18 @@ on Android via Chrome — no Android Studio, no Play Store.
 
 ## Data model (IndexedDB — db name: `budget-app`)
 
-> **Money**: all monetary values (`amount`, `limit`, `annualLimit`) are **integer cents**
+> **Money**: all monetary values (`amount`, `limit`) are **integer cents**
 > (€12,34 → `1234`). Convert euros↔cents only at input/display in `utils/formatters.js`. Never sum floats.
 >
 > **`id`**: every store uses a string `id` from `crypto.randomUUID()` (explicit keyPath, **not**
-> `autoIncrement`) so backups round-trip and references (`categoryId`, `recurringId`) stay stable after import.
+> `autoIncrement`) so backups round-trip and `categoryId` references stay stable after import.
 
 ### store: `incomes`
 ```
-{ id, name: string, amount: number, active: boolean }
+{ id, name: string, amount: number, active: boolean, intervalMonths: number }
 ```
-Fixed monthly incomes (e.g. salary). Multiple allowed.
+Recurring incomes (e.g. salary). `intervalMonths` = cadence (1=monthly … 12=yearly). Multiple allowed.
+Each income's monthly contribution = `amount / intervalMonths`; the sum **funds** the budget.
 
 ### store: `settings`
 ```
@@ -39,7 +40,6 @@ Fixed monthly incomes (e.g. salary). Multiple allowed.
 ```
 Global key-value config. **Keys are namespaced** — `pref.*` = user preferences, `meta.*` = internal app
 housekeeping (state the user never edits directly). Keys used:
-- `pref.annualLimit` → number (annual spending limit, in cents)
 - `pref.currency` → `"EUR"` (default)
 - `meta.lastExportDate` → `"YYYY-MM-DD"` (see backup reminder)
 - `meta.reminderSnoozedUntil` → `"YYYY-MM-DD"` (see backup reminder)
@@ -48,9 +48,9 @@ housekeeping (state the user never edits directly). Keys used:
 ```
 { id, year: number, month: number (1-12), limit: number }
 ```
-Budget override for a specific month. Index on `[year, month]`.
-**Logic**: effective monthly limit = `override(year, month) ?? annualLimit / 12`, where `override`
-filters the store by `year` + `month`. `limit` in cents.
+Optional **manual cap** on a specific month, overriding the auto-derived budget. Index on `[year, month]`.
+**Logic**: `monthlyBudget = override(year, month) ?? (monthlyIncome − monthlyFixed)`. `limit` in cents.
+Sparse — only months the user explicitly customized.
 
 ### store: `categories`
 ```
@@ -61,84 +61,70 @@ Category names are **user-editable data rows**, not i18n keys — seeded with It
 
 ### store: `expenses`
 ```
-{ id, date: string (ISO), amount: number, categoryId: string,
-  note: string, recurringId: string|null }
+{ id, date: string (YYYY-MM-DD), amount: number, categoryId: string, note: string }
 ```
-`recurringId` non-null marks the expense as part of a recurring series.
+Ad-hoc / **variable** expenses only — the ones you log by hand. Fixed recurring costs live in
+`recurring_templates` and are NOT stored here (see [Recurrence model](#recurrence-model)).
 
 ### store: `recurring_templates`
 ```
-{ id, amount: number, categoryId: string, note: string, active: boolean,
-  intervalWeeks: number, anchorDate: string (YYYY-MM-DD), nextDueDate: string (YYYY-MM-DD) }
+{ id, amount: number, categoryId: string, note: string, active: boolean, intervalMonths: number }
 ```
-Templates for recurring expenses. **Recurrence is interval-based, measured in weeks** (`intervalWeeks`) —
-no hardcoded "monthly". `nextDueDate` is the scheduling cursor (next occurrence); `anchorDate` is the
-first occurrence (set on creation). See [Recurrence model](#recurrence-model).
+**Fixed recurring costs** (rent, subscriptions, insurance). `intervalMonths` = cadence (1=monthly … 12=yearly).
+Each contributes `amount / intervalMonths` to monthly fixed costs, which **reduce** the budget. They are
+*not* turned into `expenses` rows. See [Recurrence model](#recurrence-model).
 
 ---
 
-## Core logic — Remaining budget
+## Core logic — Budget (cashflow)
 
 ```js
-totalIncome     = sum(incomes where active === true)
-monthlyLimit    = override(year, month) ?? annualLimit / 12
-spentThisMonth  = sum(expenses where date in current month)
-remaining       = monthlyLimit - spentThisMonth
+monthlyIncome  = Σ active incomes   amount / intervalMonths
+monthlyFixed   = Σ active recurring amount / intervalMonths
+monthlyBudget  = override(year, month) ?? (monthlyIncome − monthlyFixed)
+spentThisMonth = Σ expenses where date in current month   // variable expenses only
+remaining      = monthlyBudget − spentThisMonth
 ```
 
 `remaining` is **the app's primary number** — always visible, updated in real time.
 
-**Defaults & empty-state**: `annualLimit` defaults to `0` (never `undefined`/`NaN`). If `annualLimit === 0`
-and no override for the month, `monthlyLimit = 0` and the Dashboard shows an "imposta budget" empty-state
-instead of numbers. `totalIncome` is **informational only** — it does NOT feed `remaining`.
+The budget is **auto-derived**: income funds it, fixed costs reduce it. A per-month override is an optional
+manual cap on top. There is no manual annual limit.
+
+**Empty-state**: when nothing is configured (no active income, no active fixed cost, no override) the
+Dashboard shows an "imposta entrate e spese fisse" prompt instead of numbers. All values are integer cents,
+never `NaN`.
 
 ---
 
 ## Recurrence model
 
-Recurring expenses are **interval-based**, not hardcoded to calendar months. Each template stores
-`intervalWeeks` (number of weeks between occurrences) — adding a new cadence is just a new number in the
-options list, no schema or logic change.
+Income and fixed expenses share a **cadence in months** (`intervalMonths`) — how often the amount recurs.
+Their monthly contribution is amortized: `monthlyAmount = round(amount / intervalMonths)` (`monthlyAmount()`
+in `utils/formatters.js`). Smooth and exact — a €1200 annual bill counts as €100 every month.
 
-### Supported intervals (v1)
+### Supported cadences
 
-| `intervalWeeks` | Label (i18n key `recurrence.<weeks>`) |
-|-----------------|----------------------------------------|
-| `4`             | Mensile                                |
-| `8`             | Ogni 2 mesi                            |
-| `52`            | Annuale                                |
-| `104`           | Ogni 2 anni                            |
+| `intervalMonths` | Label (i18n `recurrence.<n>`) |
+|------------------|-------------------------------|
+| `1`  | Mensile |
+| `2`  | Ogni 2 mesi |
+| `3`  | Trimestrale |
+| `6`  | Semestrale |
+| `12` | Annuale |
+| `24` | Ogni 2 anni |
 
-Extending = add a row (e.g. `2` → "Ogni 2 settimane", `26` → "Semestrale"). The Settings selector is driven
-by this list; the scheduling logic below is interval-agnostic.
+The list lives in `src/constants.js` (`CADENCES`); extend by adding a number + an i18n label. Used by both
+the income and the fixed-expense selectors.
 
-> **Note**: cadence is in **weeks**, so "monthly" = every 4 weeks (28 days → ~13×/year), **not** calendar-month
-> aligned. Fine for week-cadence bills; if you need true calendar-month recurrence (same day each month), that
-> needs a separate month-step branch — flag it.
+### Fixed expenses are not materialized
 
-### Scheduling — due detection & materialization
+Recurring/fixed expenses are **never** written into the `expenses` store — they only feed `monthlyFixed`.
+This avoids double-counting (they're already subtracted from the budget) and keeps the expense list to
+actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `recurringId`.
 
-`nextDueDate` is the cursor. A template is **due** when `active && todayLocale() >= nextDueDate`.
-Materializing catches up any missed periods:
-
-```js
-// for each active, due template
-while (active && todayLocale() >= template.nextDueDate) {
-  await addExpense({
-    date: template.nextDueDate,
-    amount: template.amount,
-    categoryId: template.categoryId,
-    note: template.note,
-    recurringId: template.id,
-  });
-  template.nextDueDate = addDays(template.nextDueDate, template.intervalWeeks * 7);
-}
-await save(template); // cursor now past today → idempotent, no duplicates on re-run
-```
-
-- **On create**: `anchorDate` = user-chosen first date (default today); `nextDueDate = anchorDate`.
-- **Idempotency**: the advancing `nextDueDate` cursor *is* the dedup mechanism — re-running materialize is a no-op once `nextDueDate > today`. (Replaces any "exists this month" check, which doesn't generalize to non-monthly intervals.)
-- **Catch-up**: a yearly/2-yearly template opened months late still creates exactly the occurrences whose due date has passed, each dated correctly.
+> Cadence is in **months** (not weeks) because the budget is monthly — division is exact, with no
+> 4-week/28-day drift.
 
 ---
 
@@ -152,17 +138,14 @@ await save(template); // cursor now past today → idempotent, no duplicates on 
 1. **Header**: current month with `< >` arrows to navigate months
 2. **Primary card** — at least 35% of the screen:
    - Big number: `remaining` (€ left this month)
-   - Dynamic color on `remaining / monthlyLimit`: green `≥ 50%`, orange `≥ 20% && < 50%`, red `< 20%` (incl. `remaining < 0`, over-budget)
+   - Dynamic color on `remaining / monthlyBudget`: green `≥ 50%`, orange `≥ 20% && < 50%`, red `< 20%` (incl. `remaining < 0`, over-budget)
    - Subtitle: "spesi X€ su Y€"
    - Linear progress bar
-3. **Secondary card**: total income for the month | monthly limit | optional "+X€ non spesi a [previous month]" (informational only)
+3. **Secondary card** (3 stats): monthly income | monthly fixed costs | budget (`*` marks a month that's been manually overridden)
 4. **Latest expenses list** (max 10, link to full list):
    - Each row: category icon, note, date, amount
    - Tap opens detail/edit modal
-5. **Recurring banner** (shown whenever **due** templates exist — see [Recurrence model](#recurrence-model)):
-   - "Hai X spese ricorrenti da confermare" → "Gestisci" button (X = count of due templates)
-   - Confirming materializes them (cursor-based, catches up missed periods); the advancing `nextDueDate` prevents duplicates on reopen/re-confirm.
-6. **FAB** (+) bottom-right to add an expense. New expense: `date` defaults to **today** (local date), regardless of the month being viewed via arrows; editable in the form.
+5. **FAB** (+) bottom-right to add an expense. New expense: `date` defaults to **today** (local date), regardless of the month being viewed via arrows; editable in the form.
 
 ### 2. Expenses `/expenses`
 
@@ -178,10 +161,10 @@ await save(template); // cursor now past today → idempotent, no duplicates on 
 
 ### 3. Settings `/settings`
 
-- **Incomes**: list + add. Each: name, amount, active toggle, edit, delete.
-- **Budget**: `Annual budget` field → auto-shows "= X€/month". Below, a "Customize months" accordion: 12-month grid with overridable amount; untouched months show the default value.
+- **Incomes**: list + add. Each: name, amount, **cadence** (`intervalMonths`), active toggle, edit, delete. The row shows its ≈ monthly equivalent. Active incomes fund the budget.
+- **Budget**: read-only **derived budget** ("Budget mensile (calcolato)" = monthly income − monthly fixed). Below, a "Personalizza mesi" accordion: 12-month grid where each month can be overridden with a manual cap; blank = use the derived value.
 - **Categories**: list with color+emoji, full CRUD. **Delete** reassigns referencing expenses to **📦 Altro**; "Altro" is the non-deletable fallback sink (recreate if missing).
-- **Recurring expenses**: template list, active toggle, full CRUD. Each template has a **recurrence selector** (dropdown of supported `intervalWeeks`, see Recurrence model) and shows its `nextDueDate`. + **"Conferma ricorrenti"** button (materializes all due templates).
+- **Recurring expenses** (fixed costs): template list, active toggle, full CRUD. Each has amount, category, note, and a **cadence selector** (`intervalMonths`, see Recurrence model); the row shows its ≈ monthly equivalent. These feed the budget — they are **not** added to the expense list.
 - **Backup & restore** (dedicated section below).
 
 ---
@@ -189,7 +172,7 @@ await save(template); // cursor now past today → idempotent, no duplicates on 
 ## QoL features
 
 - **Clone expense**: copies amount, category, note into a new expense with date = today. Available from the list (swipe), the detail modal, and the form via "Salva e clona" (saves current then reopens prefilled).
-- **Recurring**: interval-based (see [Recurrence model](#recurrence-model)). The dashboard banner proposes confirming any **due** templates; confirming adds them as normal expenses with `recurringId` set and `date = nextDueDate` (catching up missed periods). A manual **"Conferma ricorrenti"** trigger also lives in Settings → Recurring expenses.
+- **Fixed costs**: income and recurring expenses carry a monthly cadence and feed the budget directly (income adds, fixed subtracts), amortized per month (see [Recurrence model](#recurrence-model)). They never appear in the expense list.
 - **Month navigation**: the `< >` arrows in the dashboard (and expenses list) inspect past/future months without changing the working "current" month.
 
 ---
@@ -284,7 +267,7 @@ src/i18n/
     it.json              # Italian (default + currently the only shipped locale)
 ```
 
-- **String catalog**: namespaced JSON keys (e.g. `dashboard.recurringBanner`, `backup.reminder.ago`). Adding a language = drop `en.json` beside `it.json` and register it.
+- **String catalog**: namespaced JSON keys (e.g. `dashboard.spentOf`, `backup.reminder.ago`). Adding a language = drop `en.json` beside `it.json` and register it.
 - **Access**: `const t = useT()` then `t('backup.reminder.snooze')`. Interpolation via `{param}` placeholders: `t('dashboard.spentOf', { spent, limit })`. Pass already-formatted money/dates as params.
 - **Provider**: wrap `<App>` in `<I18nProvider>`. Default locale `it`; optionally pick `navigator.language` when a matching locale exists, fallback `it`.
 - **Not i18n**: category names and other user-editable DB rows are **data**, not catalog keys.
@@ -294,13 +277,13 @@ src/i18n/
 ```json
 {
   "nav": { "dashboard": "Home", "expenses": "Spese", "settings": "Impostazioni" },
-  "recurrence": { "4": "Mensile", "8": "Ogni 2 mesi", "52": "Annuale", "104": "Ogni 2 anni" },
+  "recurrence": { "1": "Mensile", "2": "Ogni 2 mesi", "3": "Trimestrale", "6": "Semestrale", "12": "Annuale", "24": "Ogni 2 anni" },
   "dashboard": {
     "spentOf": "spesi {spent} su {limit}",
-    "unspentPrev": "+{amount} non spesi a {month}",
-    "recurringBanner": "Hai {count} spese ricorrenti da confermare",
-    "manage": "Gestisci",
-    "emptyBudget": "Imposta il tuo budget"
+    "income": "Entrate",
+    "fixed": "Spese fisse",
+    "budget": "Budget",
+    "emptyBudget": "Imposta entrate e spese fisse"
   },
   "backup": {
     "overwriteConfirm": "Questa operazione sovrascriverà tutti i dati attuali. Continuare?",
@@ -372,7 +355,7 @@ src/
     queries.js             # all CRUD operations
     backup.js              # exportAll(), importAll(), checkBackupReminder()
   hooks/
-    useBudget.js           # computes remaining, monthlyLimit, etc.
+    useBudget.js           # computes remaining, monthlyBudget, etc.
     useExpenses.js
     useSettings.js
   i18n/

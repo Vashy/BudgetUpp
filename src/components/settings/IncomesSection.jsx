@@ -3,7 +3,8 @@ import { useT } from '../../i18n/index.jsx'
 import { useApp } from '../../state/app.jsx'
 import { useIncomes } from '../../hooks/useIncomes.js'
 import { deleteIncome, saveIncome } from '../../db/queries.js'
-import { eurosToCents, formatEuro } from '../../utils/formatters.js'
+import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
+import { CADENCES } from '../../constants.js'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -16,6 +17,7 @@ function IncomeEditor({ income, onClose }) {
   const [amount, setAmount] = useState(
     income?.amount != null ? (income.amount / 100).toFixed(2).replace('.', ',') : '',
   )
+  const [intervalMonths, setIntervalMonths] = useState(income?.intervalMonths || 1)
 
   async function save() {
     await saveIncome({
@@ -23,6 +25,7 @@ function IncomeEditor({ income, onClose }) {
       name: name.trim(),
       amount: eurosToCents(amount),
       active: income?.active ?? true,
+      intervalMonths: Number(intervalMonths),
     })
     reload()
     onClose()
@@ -39,6 +42,16 @@ function IncomeEditor({ income, onClose }) {
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
         />
+        <label className="flex flex-col gap-1">
+          <span className="text-sm text-slate-400">{t('settings.recurrenceLabel')}</span>
+          <select className={FIELD} value={intervalMonths} onChange={(e) => setIntervalMonths(e.target.value)}>
+            {CADENCES.map((n) => (
+              <option key={n} value={n}>
+                {t('recurrence.' + n)}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="flex gap-2">
           <button onClick={onClose} className="flex-1 rounded-xl py-3 bg-slate-700">{t('common.cancel')}</button>
           <button onClick={save} className="flex-1 rounded-xl py-3 bg-emerald-600 font-semibold">{t('common.save')}</button>
@@ -85,7 +98,13 @@ export default function IncomesSection() {
               >
                 <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${inc.active ? 'left-[18px]' : 'left-0.5'}`} />
               </button>
-              <span className={`flex-1 truncate ${inc.active ? '' : 'text-slate-500 line-through'}`}>{inc.name || '—'}</span>
+              <span className="flex-1 min-w-0">
+                <span className={`block truncate ${inc.active ? '' : 'text-slate-500 line-through'}`}>{inc.name || '—'}</span>
+                <span className="block text-xs text-slate-500">
+                  {t('recurrence.' + (inc.intervalMonths || 1))}
+                  {(inc.intervalMonths || 1) > 1 && ` · ${t('settings.perMonthApprox', { amount: formatEuro(monthlyAmount(inc.amount, inc.intervalMonths)) })}`}
+                </span>
+              </span>
               <span className="font-semibold whitespace-nowrap">{formatEuro(inc.amount)}</span>
               <button onClick={() => setEditing(inc)} className="text-slate-400 px-1" aria-label="edit">✎</button>
               <button onClick={() => remove(inc)} className="text-rose-400 px-1" aria-label="delete">🗑</button>
