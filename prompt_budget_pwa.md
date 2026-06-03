@@ -1,131 +1,203 @@
-# Prompt — PWA Budget Personale (Claude Code)
+# Prompt — Personal Budget PWA (Claude Code)
 
-Crea una **Progressive Web App offline-first** per la gestione del budget personale,
-installabile su Android tramite Chrome senza Android Studio né Play Store.
+Build an **offline-first Progressive Web App** for personal budget management, installable
+on Android via Chrome — no Android Studio, no Play Store.
+
+> **Code is English-only** (identifiers, functions, comments). **User-facing copy is Italian**,
+> but every string lives in an external locale file (see [Internationalization](#internationalization-i18n))
+> so adding a language is drop-in.
 
 ---
 
-## Stack tecnico
+## Tech stack
 
 - **React 18 + Vite**
-- **vite-plugin-pwa** — service worker + manifest per installazione Android
-- **Tailwind CSS** — stile
-- **idb** — wrapper IndexedDB per persistenza locale
-- **Nessun backend, nessun account, nessun cloud sync** — tutto sul dispositivo
+- **vite-plugin-pwa** — service worker + manifest for Android install
+- **Tailwind CSS** — styling
+- **idb** — IndexedDB wrapper for local persistence
+- **No backend, no account, no cloud sync** — everything on-device
 
 ---
 
-## Modello dati (IndexedDB — db name: `budget-app`)
+## Data model (IndexedDB — db name: `budget-app`)
+
+> **Money**: all monetary values (`amount`, `limit`, `annualLimit`) are **integer cents**
+> (€12,34 → `1234`). Convert euros↔cents only at input/display in `utils/formatters.js`. Never sum floats.
+>
+> **`id`**: every store uses a string `id` from `crypto.randomUUID()` (explicit keyPath, **not**
+> `autoIncrement`) so backups round-trip and references (`categoryId`, `recurringId`) stay stable after import.
 
 ### store: `incomes`
 ```
 { id, name: string, amount: number, active: boolean }
 ```
-Entrate fisse mensili (es. stipendio). Più entrate possibili.
+Fixed monthly incomes (e.g. salary). Multiple allowed.
 
 ### store: `settings`
 ```
 { key: string, value: any }
 ```
-Chiave-valore per configurazione globale. Chiavi usate:
-- `annual_limit` → number (limite annuale di spesa)
-- `currency` → `"EUR"` (default)
+Global key-value config. **Keys are namespaced** — `pref.*` = user preferences, `meta.*` = internal app
+housekeeping (state the user never edits directly). Keys used:
+- `pref.annualLimit` → number (annual spending limit, in cents)
+- `pref.currency` → `"EUR"` (default)
+- `meta.lastExportDate` → `"YYYY-MM-DD"` (see backup reminder)
+- `meta.reminderSnoozedUntil` → `"YYYY-MM-DD"` (see backup reminder)
 
 ### store: `monthly_overrides`
 ```
 { id, year: number, month: number (1-12), limit: number }
 ```
-Override del budget per un mese specifico.
-**Logica**: il limite mensile effettivo è `monthly_overrides[anno][mese] ?? annual_limit / 12`.
+Budget override for a specific month. Index on `[year, month]`.
+**Logic**: effective monthly limit = `override(year, month) ?? annualLimit / 12`, where `override`
+filters the store by `year` + `month`. `limit` in cents.
 
 ### store: `categories`
 ```
 { id, name: string, icon: string (emoji), color: string (hex) }
 ```
-Categorie spese. Prepopola con: 🍽️ Cibo, 🚗 Trasporti, 🏠 Casa, 🛒 Spesa, 🎉 Svago, 💊 Salute, 👕 Abbigliamento, 📦 Altro.
+Expense categories. Seed on first run with: 🍽️ Cibo, 🚗 Trasporti, 🏠 Casa, 🛒 Spesa, 🎉 Svago, 💊 Salute, 👕 Abbigliamento, 📦 Altro.
+Category names are **user-editable data rows**, not i18n keys — seeded with Italian defaults.
 
 ### store: `expenses`
 ```
 { id, date: string (ISO), amount: number, categoryId: string,
   note: string, recurringId: string|null }
 ```
-`recurringId` non-null indica che la spesa appartiene a una serie ricorrente.
+`recurringId` non-null marks the expense as part of a recurring series.
 
 ### store: `recurring_templates`
 ```
-{ id, amount: number, categoryId: string, note: string, active: boolean }
+{ id, amount: number, categoryId: string, note: string, active: boolean,
+  intervalWeeks: number, anchorDate: string (YYYY-MM-DD), nextDueDate: string (YYYY-MM-DD) }
 ```
-Template per spese ricorrenti mensili (da proporre a inizio mese).
+Templates for recurring expenses. **Recurrence is interval-based, measured in weeks** (`intervalWeeks`) —
+no hardcoded "monthly". `nextDueDate` is the scheduling cursor (next occurrence); `anchorDate` is the
+first occurrence (set on creation). See [Recurrence model](#recurrence-model).
 
 ---
 
-## Logica core — Budget residuo
+## Core logic — Remaining budget
 
-```
-total_income      = sum(incomes dove active = true)
-monthly_limit     = monthly_overrides[anno][mese] ?? annual_limit / 12
-spent_this_month  = sum(expenses dove date nel mese corrente)
-remaining         = monthly_limit - spent_this_month
+```js
+totalIncome     = sum(incomes where active === true)
+monthlyLimit    = override(year, month) ?? annualLimit / 12
+spentThisMonth  = sum(expenses where date in current month)
+remaining       = monthlyLimit - spentThisMonth
 ```
 
-`remaining` è **il numero principale dell'app**, sempre visibile e aggiornato in tempo reale.
+`remaining` is **the app's primary number** — always visible, updated in real time.
+
+**Defaults & empty-state**: `annualLimit` defaults to `0` (never `undefined`/`NaN`). If `annualLimit === 0`
+and no override for the month, `monthlyLimit = 0` and the Dashboard shows an "imposta budget" empty-state
+instead of numbers. `totalIncome` is **informational only** — it does NOT feed `remaining`.
 
 ---
 
-## Schermate (bottom tab navigation)
+## Recurrence model
+
+Recurring expenses are **interval-based**, not hardcoded to calendar months. Each template stores
+`intervalWeeks` (number of weeks between occurrences) — adding a new cadence is just a new number in the
+options list, no schema or logic change.
+
+### Supported intervals (v1)
+
+| `intervalWeeks` | Label (i18n key `recurrence.<weeks>`) |
+|-----------------|----------------------------------------|
+| `4`             | Mensile                                |
+| `8`             | Ogni 2 mesi                            |
+| `52`            | Annuale                                |
+| `104`           | Ogni 2 anni                            |
+
+Extending = add a row (e.g. `2` → "Ogni 2 settimane", `26` → "Semestrale"). The Settings selector is driven
+by this list; the scheduling logic below is interval-agnostic.
+
+> **Note**: cadence is in **weeks**, so "monthly" = every 4 weeks (28 days → ~13×/year), **not** calendar-month
+> aligned. Fine for week-cadence bills; if you need true calendar-month recurrence (same day each month), that
+> needs a separate month-step branch — flag it.
+
+### Scheduling — due detection & materialization
+
+`nextDueDate` is the cursor. A template is **due** when `active && todayLocale() >= nextDueDate`.
+Materializing catches up any missed periods:
+
+```js
+// for each active, due template
+while (active && todayLocale() >= template.nextDueDate) {
+  await addExpense({
+    date: template.nextDueDate,
+    amount: template.amount,
+    categoryId: template.categoryId,
+    note: template.note,
+    recurringId: template.id,
+  });
+  template.nextDueDate = addDays(template.nextDueDate, template.intervalWeeks * 7);
+}
+await save(template); // cursor now past today → idempotent, no duplicates on re-run
+```
+
+- **On create**: `anchorDate` = user-chosen first date (default today); `nextDueDate = anchorDate`.
+- **Idempotency**: the advancing `nextDueDate` cursor *is* the dedup mechanism — re-running materialize is a no-op once `nextDueDate > today`. (Replaces any "exists this month" check, which doesn't generalize to non-monthly intervals.)
+- **Catch-up**: a yearly/2-yearly template opened months late still creates exactly the occurrences whose due date has passed, each dated correctly.
+
+---
+
+## Screens (bottom tab navigation)
+
+> All user-facing strings below are entries in `i18n/locales/it.json`, referenced via `t('namespace.key')`.
+> Italian copy is shown for clarity.
 
 ### 1. Dashboard `/`
 
-Layout:
-1. **Header**: mese corrente con frecce `< >` per navigare tra mesi
-2. **Card principale** — occupa almeno 35% dello schermo:
-   - Numero grande: `remaining` (€ residui del mese)
-   - Colore dinamico: verde ≥ 50% del limite, arancio 20–50%, rosso < 20%
-   - Sottotitolo: `spesi X€ su Y€`
-   - Barra di progresso lineare
-3. **Card secondaria**: entrate totali del mese | limite mensile | eventuale messaggio "+X€ non spesi a [mese precedente]" (solo informativo)
-4. **Lista ultime spese** (max 10, con link a lista completa):
-   - Ogni riga: icona categoria, nota, data, importo
-   - Tap per aprire modale dettaglio/modifica
-5. **Banner ricorrenti** (solo se siamo nei primi 5 giorni del mese e ci sono template attivi):
-   - "Hai X spese ricorrenti da confermare" → bottone "Gestisci"
-6. **FAB** (+) in basso a destra per aggiungere spesa
+1. **Header**: current month with `< >` arrows to navigate months
+2. **Primary card** — at least 35% of the screen:
+   - Big number: `remaining` (€ left this month)
+   - Dynamic color on `remaining / monthlyLimit`: green `≥ 50%`, orange `≥ 20% && < 50%`, red `< 20%` (incl. `remaining < 0`, over-budget)
+   - Subtitle: "spesi X€ su Y€"
+   - Linear progress bar
+3. **Secondary card**: total income for the month | monthly limit | optional "+X€ non spesi a [previous month]" (informational only)
+4. **Latest expenses list** (max 10, link to full list):
+   - Each row: category icon, note, date, amount
+   - Tap opens detail/edit modal
+5. **Recurring banner** (shown whenever **due** templates exist — see [Recurrence model](#recurrence-model)):
+   - "Hai X spese ricorrenti da confermare" → "Gestisci" button (X = count of due templates)
+   - Confirming materializes them (cursor-based, catches up missed periods); the advancing `nextDueDate` prevents duplicates on reopen/re-confirm.
+6. **FAB** (+) bottom-right to add an expense. New expense: `date` defaults to **today** (local date), regardless of the month being viewed via arrows; editable in the form.
 
-### 2. Spese `/expenses`
+### 2. Expenses `/expenses`
 
-- Filtro mese/anno in alto (default mese corrente)
-- Ricerca testuale per nota (filtro live)
-- Lista cronologica inversa (più recente prima)
-- Ogni riga:
-  - Icona categoria (colorata), nota, data, importo
-  - Swipe a sinistra → elimina (con conferma)
-  - Swipe a destra → clona (apre form precompilato, data = oggi)
-  - Tap → modale dettaglio con bottoni Modifica / Clona / Elimina
-- Totale mese in fondo alla lista
+- Month/year filter at top (default current month)
+- Live text search by note
+- Reverse-chronological list (newest first)
+- Each row:
+  - Category icon (colored), note, date, amount
+  - Swipe left → delete (with confirm)
+  - Swipe right → clone (opens prefilled form, date = today)
+  - Tap → detail modal with Edit / Clone / Delete
+- Month total at the bottom
 
-### 3. Impostazioni `/settings`
+### 3. Settings `/settings`
 
-Sezioni:
-- **Entrate**: lista entrate + bottone aggiungi. Ogni entrata: nome, importo, toggle attivo/inattivo, modifica, elimina.
-- **Budget**: campo `Budget annuale` → mostra automaticamente "= X€/mese". Sotto, accordion "Personalizza mesi": griglia 12 mesi con campo importo sovrascrivibile; mesi non modificati mostrano il valore di default.
-- **Categorie**: lista con colore+emoji, CRUD completo.
-- **Spese ricorrenti**: lista template, toggle attivo/inattivo, CRUD.
-- **Backup e ripristino** (vedi sezione dedicata sotto).
-
----
-
-## Feature QoL
-
-- **Clona spesa**: copia importo, categoria, nota su nuova spesa con data = oggi. Disponibile da lista (swipe), da modale dettaglio, e dal form con tasto "Salva e clona" (salva la spesa corrente e riapre il form precompilato).
-- **Ricorrenti**: a inizio mese (giorno 1–5) il banner in dashboard propone di confermare le spese ricorrenti attive. Confermando, vengono aggiunte come spese normali con `recurringId` impostato.
-- **Navigazione mese**: le frecce `< >` nella dashboard (e nella lista spese) permettono di ispezionare mesi passati senza modificare il mese "corrente" di lavoro.
+- **Incomes**: list + add. Each: name, amount, active toggle, edit, delete.
+- **Budget**: `Annual budget` field → auto-shows "= X€/month". Below, a "Customize months" accordion: 12-month grid with overridable amount; untouched months show the default value.
+- **Categories**: list with color+emoji, full CRUD. **Delete** reassigns referencing expenses to **📦 Altro**; "Altro" is the non-deletable fallback sink (recreate if missing).
+- **Recurring expenses**: template list, active toggle, full CRUD. Each template has a **recurrence selector** (dropdown of supported `intervalWeeks`, see Recurrence model) and shows its `nextDueDate`. + **"Conferma ricorrenti"** button (materializes all due templates).
+- **Backup & restore** (dedicated section below).
 
 ---
 
-## Backup e ripristino
+## QoL features
 
-### Esporta dati
-Bottone "Esporta backup" nelle Impostazioni. Scarica un file `budget-backup-YYYY-MM-DD.json` contenente tutti i dati di tutti gli store:
+- **Clone expense**: copies amount, category, note into a new expense with date = today. Available from the list (swipe), the detail modal, and the form via "Salva e clona" (saves current then reopens prefilled).
+- **Recurring**: interval-based (see [Recurrence model](#recurrence-model)). The dashboard banner proposes confirming any **due** templates; confirming adds them as normal expenses with `recurringId` set and `date = nextDueDate` (catching up missed periods). A manual **"Conferma ricorrenti"** trigger also lives in Settings → Recurring expenses.
+- **Month navigation**: the `< >` arrows in the dashboard (and expenses list) inspect past/future months without changing the working "current" month.
+
+---
+
+## Backup & restore
+
+### Export
+"Esporta backup" button in Settings. Downloads `budget-backup-YYYY-MM-DD.json` with every store:
 
 ```json
 {
@@ -140,37 +212,46 @@ Bottone "Esporta backup" nelle Impostazioni. Scarica un file `budget-backup-YYYY
 }
 ```
 
-Implementazione: leggere tutti gli store con `idb`, serializzare in JSON, scaricare tramite `URL.createObjectURL(new Blob([json], { type: 'application/json' }))`.
+Implementation: read all stores via `idb`, serialize to JSON, download via
+`URL.createObjectURL(new Blob([json], { type: 'application/json' }))`.
 
-### Importa dati
-Bottone "Ripristina da backup" nelle Impostazioni. Apre un file picker (`<input type="file" accept=".json">`). Dopo la selezione:
-1. Mostra dialog di conferma: **"Questa operazione sovrascriverà tutti i dati attuali. Continuare?"**
-2. Se confermato: svuota tutti gli store e reinserisce i dati dal JSON
-3. Toast di conferma + reload della UI
+### Import
+"Ripristina da backup" button in Settings. Opens a file picker (`<input type="file" accept=".json">`).
+After selection:
+1. **Validate before touching the DB**: parse JSON, check `version === 1` and that every expected store is an array. If invalid → error, **no data changes**.
+2. Confirmation dialog: **"Questa operazione sovrascriverà tutti i dati attuali. Continuare?"**
+3. If confirmed: clear + reinsert **all** stores in a **single idb transaction** (`readwrite` over all stores together) → a failed insert rolls back, data intact.
+4. Confirmation toast + UI reload.
 
-### Reminder backup
+### Backup reminder
 
-Nessun backup automatico silenzioso. L'app ricorda periodicamente all'utente di eseguire un export manuale.
+No silent auto-backup. The app periodically reminds the user to run a manual export.
 
-#### Logica
+#### Logic
 
-Due chiavi in `settings`:
-- `lastExportDate` — stringa `YYYY-MM-DD`, aggiornata ogni volta che l'utente completa un export manuale
-- `reminderSnoozedUntil` — stringa `YYYY-MM-DD`, impostata quando l'utente dismette il banner
+Two `settings` keys:
+- `meta.lastExportDate` — `"YYYY-MM-DD"`, updated on every completed manual export
+- `meta.reminderSnoozedUntil` — `"YYYY-MM-DD"`, set when the user dismisses the banner
 
-Ad ogni apertura dell'app, calcolare:
+On each app open:
 
-```javascript
-const today = new Date().toISOString().slice(0, 10);
-const daysSinceExport = differenzaGiorni(today, lastExportDate); // Infinity se mai esportato
+```js
+const today = todayLocale();          // 'YYYY-MM-DD' in local time — NOT toISOString (UTC)
+const lastExportDate = await getSetting('meta.lastExportDate');
+const reminderSnoozedUntil = await getSetting('meta.reminderSnoozedUntil');
+const daysSinceExport = daysBetween(today, lastExportDate); // Infinity if never exported
 const isSnoozed = reminderSnoozedUntil && today < reminderSnoozedUntil;
 
 const showReminder = daysSinceExport > 3 && !isSnoozed;
 ```
 
-#### UI — Banner reminder
+> `todayLocale()` and `daysBetween()` live in `utils/formatters.js`. **Never** use
+> `new Date().toISOString().slice(0,10)` for calendar dates: in UTC+1/+2 near midnight it returns the
+> wrong day. Same rule for "first 5 days of the month" and `date = today`.
 
-Banner non intrusivo, mostrato in cima alla Dashboard (sotto l'header, sopra la card principale):
+#### UI — Reminder banner
+
+Non-intrusive banner at the top of the Dashboard (below header, above primary card):
 
 ```
 ┌──────────────────────────────────────────────────┐
@@ -179,97 +260,149 @@ Banner non intrusivo, mostrato in cima alla Dashboard (sotto l'header, sopra la 
 └──────────────────────────────────────────────────┘
 ```
 
-- Se non è mai stato fatto un export: testo "Nessun backup eseguito"
-- **"Esporta ora"**: esegue l'export manuale direttamente → aggiorna `lastExportDate` → nasconde il banner
-- **"Ricordami tra 3 giorni"**: imposta `reminderSnoozedUntil = today + 3 giorni` → nasconde il banner fino ad allora
-- Il banner non è una modale e non blocca l'uso dell'app.
+- Never exported: "Nessun backup eseguito"
+- **"Esporta ora"**: runs export → updates `meta.lastExportDate` → hides banner
+- **"Ricordami tra 3 giorni"**: sets `meta.reminderSnoozedUntil = today + 3 days` → hides banner until then
+- Not a modal; never blocks the app.
 
-### Nota UX
-Nella sezione Backup, mostrare un piccolo testo informativo:
+### UX note
+In the Backup section, show a small note (i18n key):
 > "I tuoi dati sono salvati solo su questo dispositivo. Esegui un backup periodico per non perderli in caso di reset o reinstallazione del browser."
 
 ---
 
-## PWA — requisiti
+## Internationalization (i18n)
+
+UI copy is Italian today, but architected for drop-in locales — the **classic external-files pattern**.
+Lightweight custom implementation (React context, zero extra deps); locale JSON is bundled → fully offline.
+
+### Structure
+```
+src/i18n/
+  index.jsx              # I18nProvider, useT() → t(key, params), setLocale
+  locales/
+    it.json              # Italian (default + currently the only shipped locale)
+```
+
+- **String catalog**: namespaced JSON keys (e.g. `dashboard.recurringBanner`, `backup.reminder.ago`). Adding a language = drop `en.json` beside `it.json` and register it.
+- **Access**: `const t = useT()` then `t('backup.reminder.snooze')`. Interpolation via `{param}` placeholders: `t('dashboard.spentOf', { spent, limit })`. Pass already-formatted money/dates as params.
+- **Provider**: wrap `<App>` in `<I18nProvider>`. Default locale `it`; optionally pick `navigator.language` when a matching locale exists, fallback `it`.
+- **Not i18n**: category names and other user-editable DB rows are **data**, not catalog keys.
+- **Formatting**: numbers/dates/currency stay in `utils/formatters.js` (`Intl`-based, locale-aware), separate from the string catalog.
+
+### `it.json` (shape example)
+```json
+{
+  "nav": { "dashboard": "Home", "expenses": "Spese", "settings": "Impostazioni" },
+  "recurrence": { "4": "Mensile", "8": "Ogni 2 mesi", "52": "Annuale", "104": "Ogni 2 anni" },
+  "dashboard": {
+    "spentOf": "spesi {spent} su {limit}",
+    "unspentPrev": "+{amount} non spesi a {month}",
+    "recurringBanner": "Hai {count} spese ricorrenti da confermare",
+    "manage": "Gestisci",
+    "emptyBudget": "Imposta il tuo budget"
+  },
+  "backup": {
+    "overwriteConfirm": "Questa operazione sovrascriverà tutti i dati attuali. Continuare?",
+    "reminder": {
+      "ago": "Ultimo backup: {days} giorni fa",
+      "never": "Nessun backup eseguito",
+      "exportNow": "Esporta ora",
+      "snooze": "Ricordami tra 3 giorni"
+    }
+  }
+}
+```
+
+> Optional later: basic pluralization (`{count} spesa` / `{count} spese`) via a tiny plural helper in `index.jsx`. Not required for v1.
+
+---
+
+## PWA — requirements
 
 - `manifest.json`: `name: "Budget"`, `short_name: "Budget"`, `display: standalone`, `orientation: portrait`, `theme_color: #0f172a`, `background_color: #0f172a`
-- Icone: genera SVG placeholder per 192×192 e 512×512 (sfondo scuro, simbolo € bianco)
-- **Service Worker** (via vite-plugin-pwa): strategia `CacheFirst` per tutti gli asset; `NetworkFirst` per nulla (app completamente offline)
-- L'app deve funzionare al 100% senza connessione dopo il primo caricamento
+- Icons: SVG placeholders for 192×192 and 512×512 (dark bg, white € symbol)
+- **Service Worker** (via vite-plugin-pwa, `generateSW`): **Workbox precache** of all built assets (with revision hashes) + `registerType: 'autoUpdate'`. **Not** a runtime `CacheFirst` rule on the shell — revisioned precache avoids getting stuck on a stale `index.html` after a deploy. 100% offline after first load.
 
-### Persistent Storage
+### Persistent storage
 
-All'avvio dell'app (in `main.jsx` o `App.jsx`), richiedere subito lo storage persistente:
+At startup (in `main.jsx` or `App.jsx`), request persistent storage immediately:
 
-```javascript
+```js
 async function requestPersistentStorage() {
   if (navigator.storage?.persist) {
     const granted = await navigator.storage.persist();
-    console.log(granted ? '[Storage] Persistente ✓' : '[Storage] Best-effort');
+    console.log(granted ? '[Storage] Persistent ✓' : '[Storage] Best-effort');
   }
 }
 requestPersistentStorage();
 ```
 
-Quando la PWA è installata sulla home screen Android, Chrome concede la persistenza automaticamente. Questo impedisce che il browser svuoti IndexedDB in condizioni di storage basso.
+When the PWA is installed to the Android home screen, Chrome grants persistence automatically,
+preventing IndexedDB eviction under low-storage conditions.
 
 ---
 
 ## UI/UX
 
-- **Tema**: dark mode fissa (non system preference) — sfondo `#0f172a` (slate-900)
-- **Lingua**: italiano in tutta la UI
-- **Valuta**: EUR, formato `€ 1.234,56`
-- **Viewport**: ottimizzato per 375–430px (mobile first), utilizzabile anche su tablet
-- **Transizioni**: leggere fade/slide tra schermate (non pesanti)
-- **Toast notifications**: feedback per salvataggio, eliminazione, clonazione spesa
+- **Theme**: fixed dark mode (not system preference) — bg `#0f172a` (slate-900)
+- **Language**: Italian throughout the UI (via i18n catalog)
+- **Currency**: EUR, format `€ 1.234,56` (`formatEuro(cents)` in `utils/formatters.js`)
+- **Viewport**: optimized for 375–430px (mobile-first), usable on tablet too
+- **Transitions**: light fade/slide between screens (not heavy)
+- **Toasts**: feedback for save, delete, clone
 
 ---
 
-## Struttura file
+## File structure
 
 ```
 src/
   components/
     Dashboard.jsx
-    ExpenseForm.jsx        # form aggiunta/modifica spesa
+    ExpenseForm.jsx        # add/edit expense
     ExpenseList.jsx
-    ExpenseDetail.jsx      # modale dettaglio
+    ExpenseDetail.jsx      # detail modal
     Settings.jsx
-    BackupRestore.jsx      # export/import JSON
+    BackupRestore.jsx      # JSON export/import
     RecurringBanner.jsx
     BottomNav.jsx
   db/
-    db.js                  # setup idb, creazione store
-    queries.js             # tutte le operazioni CRUD
+    db.js                  # idb setup, store creation, first-run seeding
+    queries.js             # all CRUD operations
     backup.js              # exportAll(), importAll(), checkBackupReminder()
   hooks/
-    useBudget.js           # calcola remaining, monthly_limit, ecc.
+    useBudget.js           # computes remaining, monthlyLimit, etc.
     useExpenses.js
     useSettings.js
+  i18n/
+    index.jsx              # I18nProvider, useT(), setLocale
+    locales/
+      it.json              # Italian strings (default)
   utils/
-    formatters.js          # formattaEuro(), formattaData()
-  App.jsx
+    formatters.js          # formatEuro (cents→€), eurosToCents, formatDate, todayLocale, daysBetween, addDays
+  App.jsx                  # wrapped in <I18nProvider>
   main.jsx
 public/
   icons/
     icon-192.svg
     icon-512.svg
   manifest.json
-vite.config.js             # con VitePWA configurato
+vite.config.js             # VitePWA configured (generateSW, autoUpdate)
 ```
 
 ---
 
-## Ordine di implementazione
+## Implementation order
 
-1. Setup Vite + React + Tailwind + vite-plugin-pwa + idb
-2. `db.js` e `queries.js` — tutti gli store e le query
-3. `useBudget.js` — logica core del calcolo remaining
-4. **Dashboard** — la schermata principale completa
-5. **ExpenseForm** — aggiunta spesa con "Salva e clona"
-6. **ExpenseList** — lista con swipe, clona, elimina
-7. **Settings** — tutte le sezioni incluso Backup
-8. `backup.js` — `exportAll()`, `importAll()`, `checkBackupReminder()` + componente `BackupRestore.jsx` + banner reminder in Dashboard
-9. Banner ricorrenti + navigazione mese
-10. PWA manifest + service worker + persistent storage + test installazione
+1. Scaffold Vite + React + Tailwind + vite-plugin-pwa + idb
+2. **i18n** skeleton — `I18nProvider`, `useT()`, `it.json` (so components use `t()` from the start)
+3. `db.js` and `queries.js` — all stores, seeding, queries
+4. `useBudget.js` — core remaining calculation
+5. **Dashboard** — full primary screen
+6. **ExpenseForm** — add expense with "Salva e clona"
+7. **ExpenseList** — list with swipe, clone, delete
+8. **Settings** — all sections including Backup
+9. `backup.js` — `exportAll()`, `importAll()`, `checkBackupReminder()` + `BackupRestore.jsx` + dashboard reminder banner
+10. Recurring banner + month navigation
+11. PWA manifest + service worker + persistent storage + install test

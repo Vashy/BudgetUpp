@@ -1,0 +1,105 @@
+{
+  "common": {
+    "save": "Salva",
+    "saveAndClone": "Salva e clona",
+    "cancel": "Annulla",
+    "delete": "Elimina",
+    "edit": "Modifica",
+    "clone": "Clona",
+    "confirm": "Conferma",
+    "add": "Aggiungi",
+    "close": "Chiudi",
+    "back": "Indietro",
+    "deleteConfirm": "Eliminare?"
+  },
+  "nav": {
+    "dashboard": "Home",
+    "expenses": "Spese",
+    "settings": "Impostazioni"
+  },
+  "recurrence": {
+    "4": "Mensile",
+    "8": "Ogni 2 mesi",
+    "52": "Annuale",
+    "104": "Ogni 2 anni"
+  },
+  "dashboard": {
+    "remainingLabel": "Residuo del mese",
+    "spentOf": "spesi {spent} su {limit}",
+    "income": "Entrate",
+    "limit": "Limite",
+    "unspentPrev": "+{amount} non spesi a {month}",
+    "recurringBanner": "Hai {count} spese ricorrenti da confermare",
+    "manage": "Gestisci",
+    "emptyBudget": "Imposta il tuo budget",
+    "emptyBudgetCta": "Vai alle impostazioni",
+    "latestExpenses": "Ultime spese",
+    "seeAll": "Vedi tutte",
+    "noExpenses": "Nessuna spesa questo mese"
+  },
+  "expenses": {
+    "title": "Spese",
+    "search": "Cerca nelle note…",
+    "monthTotal": "Totale mese",
+    "empty": "Nessuna spesa",
+    "detail": "Dettaglio spesa",
+    "deleteConfirm": "Eliminare questa spesa?"
+  },
+  "form": {
+    "addTitle": "Nuova spesa",
+    "editTitle": "Modifica spesa",
+    "amount": "Importo",
+    "category": "Categoria",
+    "date": "Data",
+    "note": "Nota",
+    "notePlaceholder": "Descrizione (opzionale)",
+    "amountRequired": "Inserisci un importo"
+  },
+  "settings": {
+    "title": "Impostazioni",
+    "incomes": "Entrate",
+    "addIncome": "Aggiungi entrata",
+    "incomeName": "Nome",
+    "incomeAmount": "Importo",
+    "active": "Attiva",
+    "budget": "Budget",
+    "annualBudget": "Budget annuale",
+    "perMonth": "= {amount}/mese",
+    "customizeMonths": "Personalizza mesi",
+    "categories": "Categorie",
+    "addCategory": "Aggiungi categoria",
+    "categoryName": "Nome",
+    "categoryIcon": "Icona",
+    "categoryColor": "Colore",
+    "recurring": "Spese ricorrenti",
+    "addRecurring": "Aggiungi ricorrente",
+    "recurrenceLabel": "Ricorrenza",
+    "nextDue": "Prossima: {date}",
+    "confirmRecurring": "Conferma ricorrenti",
+    "cannotDeleteAltro": "La categoria \"Altro\" non può essere eliminata",
+    "deleteCategoryConfirm": "Le spese di questa categoria passeranno a \"Altro\". Continuare?"
+  },
+  "backup": {
+    "title": "Backup e ripristino",
+    "export": "Esporta backup",
+    "import": "Ripristina da backup",
+    "overwriteConfirm": "Questa operazione sovrascriverà tutti i dati attuali. Continuare?",
+    "importInvalid": "File di backup non valido",
+    "importDone": "Dati ripristinati",
+    "exportDone": "Backup esportato",
+    "localOnly": "I tuoi dati sono salvati solo su questo dispositivo. Esegui un backup periodico per non perderli in caso di reset o reinstallazione del browser.",
+    "reminder": {
+      "ago": "Ultimo backup: {days} giorni fa",
+      "never": "Nessun backup eseguito",
+      "exportNow": "Esporta ora",
+      "snooze": "Ricordami tra 3 giorni"
+    }
+  },
+  "toast": {
+    "saved": "Spesa salvata",
+    "deleted": "Spesa eliminata",
+    "cloned": "Spesa clonata",
+    "removed": "Eliminato",
+    "recurringAdded": "{count} spese ricorrenti aggiunte"
+  }
+}

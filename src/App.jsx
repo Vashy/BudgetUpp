@@ -1,0 +1,35 @@
+import { useState } from 'react'
+import { AppProvider, useApp } from './state/app.jsx'
+import BottomNav from './components/BottomNav.jsx'
+import Dashboard from './components/Dashboard.jsx'
+import ExpenseList from './components/ExpenseList.jsx'
+import ExpenseForm from './components/ExpenseForm.jsx'
+import Settings from './components/Settings.jsx'
+import Toast from './components/Toast.jsx'
+
+function Shell() {
+  const [tab, setTab] = useState('dashboard')
+  const { expenseForm, toast } = useApp()
+
+  return (
+    <div className="min-h-full flex flex-col max-w-md mx-auto">
+      <main className="flex-1 pb-24">
+        {tab === 'dashboard' && <Dashboard onNavigate={setTab} />}
+        {tab === 'expenses' && <ExpenseList />}
+        {tab === 'settings' && <Settings />}
+      </main>
+
+      <BottomNav activeTab={tab} onChange={setTab} />
+      {expenseForm && <ExpenseForm key={JSON.stringify(expenseForm.prefill)} prefill={expenseForm.prefill} />}
+      {toast && <Toast message={toast.message} />}
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <Shell />
+    </AppProvider>
+  )
+}

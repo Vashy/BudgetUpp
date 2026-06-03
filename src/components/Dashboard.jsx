@@ -1,0 +1,176 @@
+import { useState } from 'react'
+import { useT } from '../i18n/index.jsx'
+import { useApp } from '../state/app.jsx'
+import { useBudget } from '../hooks/useBudget.js'
+import { useCategories } from '../hooks/useCategories.js'
+import { useRecurringDue } from '../hooks/useRecurringDue.js'
+import { useBackupReminder } from '../hooks/useBackupReminder.js'
+import { downloadBackup, snoozeReminder } from '../db/backup.js'
+import { formatDate, formatEuro } from '../utils/formatters.js'
+
+const MONTHS = [
+  'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
+  'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre',
+]
+
+// Color of `remaining` by how much of the limit is left.
+function colorFor(ratio) {
+  if (ratio >= 0.5) return { text: 'text-emerald-400', bar: 'bg-emerald-500' }
+  if (ratio >= 0.2) return { text: 'text-amber-400', bar: 'bg-amber-500' }
+  return { text: 'text-rose-400', bar: 'bg-rose-500' } // includes remaining < 0
+}
+
+export default function Dashboard({ onNavigate }) {
+  const t = useT()
+  const now = new Date()
+  const [year, setYear] = useState(now.getFullYear())
+  const [month, setMonth] = useState(now.getMonth() + 1) // 1-12
+  const budget = useBudget(year, month)
+  const { map } = useCategories()
+  const { openExpenseForm, reload, showToast } = useApp()
+  const dueCount = useRecurringDue()
+  const reminder = useBackupReminder()
+
+  async function exportNow() {
+    await downloadBackup()
+    reload()
+    showToast(t('backup.exportDone'))
+  }
+  async function snooze() {
+    await snoozeReminder(3)
+    reload()
+  }
+
+  // Inspect another month without changing today's "working" month elsewhere.
+  function shift(delta) {
+    let m = month + delta
+    let y = year
+    if (m < 1) {
+      m = 12
+      y -= 1
+    } else if (m > 12) {
+      m = 1
+      y += 1
+    }
+    setMonth(m)
+    setYear(y)
+  }
+
+  const ratio = budget.monthlyLimit > 0 ? budget.remaining / budget.monthlyLimit : 0
+  const spentRatio = budget.monthlyLimit > 0 ? Math.min(1, budget.spentThisMonth / budget.monthlyLimit) : 0
+  const c = colorFor(ratio)
+  const latest = (budget.expenses || []).slice(0, 10)
+  const navBtn = 'w-9 h-9 rounded-full bg-slate-800 text-xl leading-none flex items-center justify-center'
+
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <header className="flex items-center justify-between">
+        <button onClick={() => shift(-1)} className={navBtn} aria-label="prev">‹</button>
+        <h1 className="text-lg font-semibold">
+          {MONTHS[month - 1]} {year}
+        </h1>
+        <button onClick={() => shift(1)} className={navBtn} aria-label="next">›</button>
+      </header>
+
+      {reminder?.show && (
+        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex flex-col gap-2">
+          <span className="text-sm">
+            💾{' '}
+            {reminder.lastExportDate
+              ? t('backup.reminder.ago', { days: reminder.daysSinceExport })
+              : t('backup.reminder.never')}
+          </span>
+          <div className="flex items-center gap-3">
+            <button onClick={exportNow} className="text-amber-200 font-medium text-sm">
+              {t('backup.reminder.exportNow')}
+            </button>
+            <button onClick={snooze} className="text-slate-400 text-sm ml-auto">
+              {t('backup.reminder.snooze')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {dueCount > 0 && (
+        <div className="rounded-xl bg-indigo-500/15 border border-indigo-500/30 p-3 flex items-center justify-between gap-3">
+          <span className="text-sm">{t('dashboard.recurringBanner', { count: dueCount })}</span>
+          <button onClick={() => onNavigate('settings')} className="text-indigo-300 font-medium text-sm shrink-0">
+            {t('dashboard.manage')}
+          </button>
+        </div>
+      )}
+
+      {budget.hasBudget ? (
+        <section className="rounded-2xl bg-slate-800 p-6 min-h-[35vh] flex flex-col justify-center gap-3">
+          <p className="text-slate-400 text-sm">{t('dashboard.remainingLabel')}</p>
+          <p className={`text-5xl font-bold ${c.text}`}>{formatEuro(budget.remaining)}</p>
+          <p className="text-slate-400 text-sm">
+            {t('dashboard.spentOf', {
+              spent: formatEuro(budget.spentThisMonth),
+              limit: formatEuro(budget.monthlyLimit),
+            })}
+          </p>
+          <div className="h-2 rounded-full bg-slate-700 overflow-hidden">
+            <div className={`h-full ${c.bar} transition-all`} style={{ width: `${spentRatio * 100}%` }} />
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-2xl bg-slate-800 p-6 min-h-[35vh] flex flex-col items-center justify-center gap-3 text-center">
+          <p className="text-xl font-semibold">{t('dashboard.emptyBudget')}</p>
+          <button onClick={() => onNavigate('settings')} className="bg-emerald-600 rounded-xl px-4 py-2 font-medium">
+            {t('dashboard.emptyBudgetCta')}
+          </button>
+        </section>
+      )}
+
+      <section className="rounded-2xl bg-slate-800/60 p-4 grid grid-cols-2 gap-3 text-sm">
+        <div>
+          <p className="text-slate-400">{t('dashboard.income')}</p>
+          <p className="font-semibold">{formatEuro(budget.totalIncome)}</p>
+        </div>
+        <div>
+          <p className="text-slate-400">{t('dashboard.limit')}</p>
+          <p className="font-semibold">{formatEuro(budget.monthlyLimit)}</p>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">{t('dashboard.latestExpenses')}</h2>
+          <button onClick={() => onNavigate('expenses')} className="text-emerald-400 text-sm">
+            {t('dashboard.seeAll')}
+          </button>
+        </div>
+        {latest.length === 0 ? (
+          <p className="text-slate-500 text-sm py-4">{t('dashboard.noExpenses')}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-slate-800 rounded-xl bg-slate-800/40 overflow-hidden">
+            {latest.map((e) => {
+              const cat = map[e.categoryId]
+              return (
+                <li key={e.id}>
+                  <button onClick={() => openExpenseForm(e)} className="w-full flex items-center gap-3 p-3 text-left">
+                    <span className="text-xl">{cat?.icon || '📦'}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block truncate">{e.note || cat?.name || '—'}</span>
+                      <span className="block text-xs text-slate-500">{formatDate(e.date)}</span>
+                    </span>
+                    <span className="font-semibold whitespace-nowrap">{formatEuro(e.amount)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      <button
+        onClick={() => openExpenseForm({})}
+        className="fixed bottom-20 right-4 z-40 w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 shadow-lg text-3xl leading-none flex items-center justify-center"
+        aria-label={t('common.add')}
+      >
+        +
+      </button>
+    </div>
+  )
+}
