@@ -5,7 +5,9 @@ import { useBudget } from '../hooks/useBudget.js'
 import { useCategories } from '../hooks/useCategories.js'
 import { useBackupReminder } from '../hooks/useBackupReminder.js'
 import { downloadBackup, snoozeReminder } from '../db/backup.js'
+import { deleteExpense } from '../db/queries.js'
 import { formatDate, formatEuro } from '../utils/formatters.js'
+import ExpenseDetail from './ExpenseDetail.jsx'
 
 const MONTHS = [
   'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
@@ -28,6 +30,19 @@ export default function Dashboard({ onNavigate }) {
   const { map } = useCategories()
   const { openExpenseForm, reload, showToast } = useApp()
   const reminder = useBackupReminder()
+  const [detail, setDetail] = useState(null)
+
+  async function removeExpense(e) {
+    if (!window.confirm(t('expenses.deleteConfirm'))) return
+    await deleteExpense(e.id)
+    reload()
+    showToast(t('toast.deleted'))
+    setDetail(null)
+  }
+  function cloneExpense(e) {
+    openExpenseForm({ amount: e.amount, categoryId: e.categoryId, note: e.note })
+    setDetail(null)
+  }
 
   async function exportNow() {
     await downloadBackup()
@@ -141,7 +156,7 @@ export default function Dashboard({ onNavigate }) {
               const cat = map[e.categoryId]
               return (
                 <li key={e.id}>
-                  <button onClick={() => openExpenseForm(e)} className="w-full flex items-center gap-3 p-3 text-left">
+                  <button onClick={() => setDetail(e)} className="w-full flex items-center gap-3 p-3 text-left">
                     <span className="text-xl">{cat?.icon || '📦'}</span>
                     <span className="flex-1 min-w-0">
                       <span className="block truncate">{e.note || cat?.name || '—'}</span>
@@ -163,6 +178,19 @@ export default function Dashboard({ onNavigate }) {
       >
         +
       </button>
+
+      {detail && (
+        <ExpenseDetail
+          expense={detail}
+          onClose={() => setDetail(null)}
+          onEdit={() => {
+            openExpenseForm(detail)
+            setDetail(null)
+          }}
+          onClone={() => cloneExpense(detail)}
+          onDelete={() => removeExpense(detail)}
+        />
+      )}
     </div>
   )
 }
