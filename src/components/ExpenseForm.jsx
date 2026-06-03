@@ -4,6 +4,7 @@ import { useCategories } from '../hooks/useCategories.js'
 import { useApp } from '../state/app.jsx'
 import { useT } from '../i18n/index.jsx'
 import { eurosToCents, todayLocale } from '../utils/formatters.js'
+import AmountInput from './AmountInput.jsx'
 import Modal from './Modal.jsx'
 
 // Add / edit / clone an expense. prefill.id present ⇒ editing; otherwise a new row.
@@ -66,13 +67,11 @@ export default function ExpenseForm({ prefill = {} }) {
       <div className="flex flex-col gap-4">
         <label className="flex flex-col gap-1">
           <span className="text-sm text-slate-400">{t('form.amount')}</span>
-          <input
-            type="text"
-            inputMode="decimal"
+          <AmountInput
             autoFocus
             value={amount}
-            onChange={(e) => {
-              setAmount(e.target.value)
+            onChange={(v) => {
+              setAmount(v)
               setError('')
             }}
             placeholder="0,00"

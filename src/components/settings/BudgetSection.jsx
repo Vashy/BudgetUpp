@@ -8,7 +8,7 @@ import {
   getRecurringTemplates,
   setOverride,
 } from '../../db/queries.js'
-import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
+import { eurosToCents, formatEuro, monthlyAmount, sanitizeAmount } from '../../utils/formatters.js'
 import Section from './Section.jsx'
 
 const MONTHS_SHORT = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic']
@@ -78,6 +78,9 @@ export default function BudgetSection() {
                     inputMode="decimal"
                     defaultValue={val}
                     placeholder={toEuro(derived)}
+                    onChange={(e) => {
+                      e.target.value = sanitizeAmount(e.target.value)
+                    }}
                     onBlur={(e) => commitMonth(month, e.target.value)}
                   />
                 </label>

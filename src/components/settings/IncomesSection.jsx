@@ -5,6 +5,7 @@ import { useIncomes } from '../../hooks/useIncomes.js'
 import { deleteIncome, saveIncome } from '../../db/queries.js'
 import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
 import { CADENCES } from '../../constants.js'
+import AmountInput from '../AmountInput.jsx'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -35,12 +36,11 @@ function IncomeEditor({ income, onClose }) {
     <Modal title={t('settings.addIncome')} onClose={onClose}>
       <div className="flex flex-col gap-4">
         <input className={FIELD} placeholder={t('settings.incomeName')} value={name} onChange={(e) => setName(e.target.value)} />
-        <input
+        <AmountInput
           className={FIELD}
-          inputMode="decimal"
           placeholder={t('settings.incomeAmount')}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
         />
         <label className="flex flex-col gap-1">
           <span className="text-sm text-slate-400">{t('settings.recurrenceLabel')}</span>

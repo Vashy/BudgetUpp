@@ -18,7 +18,7 @@ import {
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
-import { monthlyAmount, todayLocale } from '../src/utils/formatters.js'
+import { monthlyAmount, sanitizeAmount, todayLocale } from '../src/utils/formatters.js'
 
 let pass = 0
 let fail = 0
@@ -62,6 +62,11 @@ check('Altro is non-deletable', blocked)
 check('monthlyAmount annual /12', monthlyAmount(120000, 12) === 10000)
 check('monthlyAmount quarterly /3', monthlyAmount(300000, 3) === 100000)
 check('monthlyAmount monthly /1', monthlyAmount(200000, 1) === 200000)
+
+// ── amount input sanitization ──
+check('sanitizeAmount strips letters', sanitizeAmount('12a,3b4') === '12,34')
+check('sanitizeAmount keeps a single comma', sanitizeAmount('1,2,3') === '1,23')
+check('sanitizeAmount keeps thousands dots', sanitizeAmount('1.234,56') === '1.234,56')
 
 // ── derived budget (replicates useBudget) ──
 await saveIncome({ name: 'Stipendio', amount: 200000, intervalMonths: 1 }) // 2000/mo

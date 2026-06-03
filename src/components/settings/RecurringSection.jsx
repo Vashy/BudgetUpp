@@ -6,6 +6,7 @@ import { useCategories } from '../../hooks/useCategories.js'
 import { deleteRecurringTemplate, saveRecurringTemplate } from '../../db/queries.js'
 import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
 import { CADENCES } from '../../constants.js'
+import AmountInput from '../AmountInput.jsx'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -39,7 +40,7 @@ function RecurringEditor({ template, onClose }) {
   return (
     <Modal title={t('settings.addRecurring')} onClose={onClose}>
       <div className="flex flex-col gap-4">
-        <input className={FIELD} inputMode="decimal" placeholder={t('form.amount')} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <AmountInput className={FIELD} placeholder={t('form.amount')} value={amount} onChange={setAmount} />
         <select className={FIELD} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>

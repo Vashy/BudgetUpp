@@ -11,6 +11,17 @@ export function formatEuro(cents) {
   return `€ ${EUR.format(value)}`
 }
 
+// Strip everything except digits, dots (thousands) and a single comma (decimal).
+// Used to keep money inputs numeric as the user types / pastes.
+export function sanitizeAmount(raw) {
+  let s = String(raw).replace(/[^\d.,]/g, '')
+  const firstComma = s.indexOf(',')
+  if (firstComma !== -1) {
+    s = s.slice(0, firstComma + 1) + s.slice(firstComma + 1).replace(/,/g, '')
+  }
+  return s
+}
+
 // "1.234,56" | "1234,56" | "1234.56" | 1234.56 -> 123456 (cents).
 // Tolerates Italian decimal comma and thousands dots.
 export function eurosToCents(input) {

@@ -5,6 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 // PWA: Workbox precache (generateSW) of all built assets + autoUpdate.
 // NOT a runtime CacheFirst rule on the shell — revisioned precache avoids a stale index.html after deploy.
 export default defineConfig({
+  // host:true exposes on the LAN; allowedHosts lets a tunnel (ngrok/cloudflared) reach `vite preview`.
+  server: { host: true },
+  preview: { host: true, allowedHosts: true },
   plugins: [
     react(),
     VitePWA({
