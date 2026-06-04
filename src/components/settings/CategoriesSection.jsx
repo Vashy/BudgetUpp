@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useT } from '../../i18n/index.jsx'
 import { useApp } from '../../state/app.jsx'
 import { useCategories } from '../../hooks/useCategories.js'
-import { deleteCategory, saveCategory } from '../../db/queries.js'
+import { deleteCategory, moveItem, saveCategory } from '../../db/queries.js'
 import { ALTRO_ID } from '../../db/db.js'
+import ReorderButtons from '../ReorderButtons.jsx'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -66,6 +67,10 @@ export default function CategoriesSection() {
     reload()
     showToast(t('toast.removed'))
   }
+  async function move(cat, dir) {
+    await moveItem('categories', cat.id, dir)
+    reload()
+  }
 
   return (
     <>
@@ -78,8 +83,14 @@ export default function CategoriesSection() {
         }
       >
         <ul className="flex flex-col rounded-xl overflow-hidden divide-y divide-slate-800 bg-slate-800/40">
-          {categories.map((cat) => (
+          {categories.map((cat, i) => (
             <li key={cat.id} className="flex items-center gap-3 p-3">
+              <ReorderButtons
+                onUp={() => move(cat, 'up')}
+                onDown={() => move(cat, 'down')}
+                isFirst={i === 0}
+                isLast={i === categories.length - 1}
+              />
               <span className="w-9 h-9 rounded-full flex items-center justify-center text-lg shrink-0" style={{ backgroundColor: cat.color + '33' }}>
                 {cat.icon}
               </span>

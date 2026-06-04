@@ -47,7 +47,7 @@ export function getDB() {
         }
         if (!db.objectStoreNames.contains('categories')) {
           const s = db.createObjectStore('categories', { keyPath: 'id' })
-          for (const c of SEED_CATEGORIES) s.put(c)
+          SEED_CATEGORIES.forEach((c, i) => s.put({ ...c, order: i }))
         }
         if (!db.objectStoreNames.contains('expenses')) {
           const s = db.createObjectStore('expenses', { keyPath: 'id' })
@@ -73,7 +73,7 @@ export async function resetData() {
   const tx = db.transaction(STORES, 'readwrite')
   for (const store of STORES) await tx.objectStore(store).clear()
   const categories = tx.objectStore('categories')
-  for (const c of SEED_CATEGORIES) categories.put(c)
+  SEED_CATEGORIES.forEach((c, i) => categories.put({ ...c, order: i }))
   tx.objectStore('settings').put({ key: 'pref.currency', value: 'EUR' })
   await tx.done
 }

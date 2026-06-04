@@ -15,6 +15,7 @@ import {
   deleteCategory,
   saveRecurringTemplate,
   getRecurringTemplates,
+  moveItem,
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
@@ -109,6 +110,22 @@ await resetData()
 check('resetData clears expenses', (await getExpenses()).length === 0)
 check('resetData clears incomes', (await getIncomes()).length === 0)
 check('resetData re-seeds 8 categories', (await getCategories()).length === 8)
+
+// ── reorder ──
+check('seeded categories sorted by order (cibo first)', (await getCategories())[0].id === 'cibo')
+await moveItem('categories', 'cibo', 'down')
+check('moveItem down reorders (cibo no longer first)', (await getCategories())[0].id !== 'cibo')
+
+const ra = await saveIncome({ name: 'A', amount: 100, intervalMonths: 1 })
+const rb = await saveIncome({ name: 'B', amount: 200, intervalMonths: 1 })
+check(
+  'new incomes appended in order',
+  (await getIncomes()).findIndex((x) => x.id === ra.id) < (await getIncomes()).findIndex((x) => x.id === rb.id),
+)
+await moveItem('incomes', rb.id, 'up')
+check('moveItem up swaps neighbors', (await getIncomes())[0].id === rb.id)
+await saveIncome({ id: rb.id, name: 'B2', amount: 222, intervalMonths: 1 }) // no order passed
+check('edit preserves order', (await getIncomes())[0].id === rb.id)
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

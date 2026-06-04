@@ -3,10 +3,11 @@ import { useT } from '../../i18n/index.jsx'
 import { useApp } from '../../state/app.jsx'
 import { useRecurringTemplates } from '../../hooks/useRecurringTemplates.js'
 import { useCategories } from '../../hooks/useCategories.js'
-import { deleteRecurringTemplate, saveRecurringTemplate } from '../../db/queries.js'
+import { deleteRecurringTemplate, moveItem, saveRecurringTemplate } from '../../db/queries.js'
 import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
 import { CADENCES } from '../../constants.js'
 import AmountInput from '../AmountInput.jsx'
+import ReorderButtons from '../ReorderButtons.jsx'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -89,6 +90,10 @@ export default function RecurringSection() {
     reload()
     showToast(t('toast.removed'))
   }
+  async function move(tp, dir) {
+    await moveItem('recurring_templates', tp.id, dir)
+    reload()
+  }
 
   return (
     <>
@@ -101,11 +106,17 @@ export default function RecurringSection() {
         }
       >
         <ul className="flex flex-col rounded-xl overflow-hidden divide-y divide-slate-800 bg-slate-800/40">
-          {templates.map((tp) => {
+          {templates.map((tp, i) => {
             const cat = map[tp.categoryId]
             const months = tp.intervalMonths || 1
             return (
               <li key={tp.id} className="flex items-center gap-3 p-3">
+                <ReorderButtons
+                  onUp={() => move(tp, 'up')}
+                  onDown={() => move(tp, 'down')}
+                  isFirst={i === 0}
+                  isLast={i === templates.length - 1}
+                />
                 <button
                   onClick={() => toggle(tp)}
                   className={`w-10 h-6 rounded-full relative transition shrink-0 ${tp.active ? 'bg-emerald-600' : 'bg-slate-600'}`}

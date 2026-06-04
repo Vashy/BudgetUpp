@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useT } from '../../i18n/index.jsx'
 import { useApp } from '../../state/app.jsx'
 import { useIncomes } from '../../hooks/useIncomes.js'
-import { deleteIncome, saveIncome } from '../../db/queries.js'
+import { deleteIncome, moveItem, saveIncome } from '../../db/queries.js'
 import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.js'
 import { CADENCES } from '../../constants.js'
 import AmountInput from '../AmountInput.jsx'
+import ReorderButtons from '../ReorderButtons.jsx'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -77,6 +78,10 @@ export default function IncomesSection() {
     reload()
     showToast(t('toast.removed'))
   }
+  async function move(inc, dir) {
+    await moveItem('incomes', inc.id, dir)
+    reload()
+  }
 
   return (
     <>
@@ -89,8 +94,14 @@ export default function IncomesSection() {
         }
       >
         <ul className="flex flex-col rounded-xl overflow-hidden divide-y divide-slate-800 bg-slate-800/40">
-          {incomes.map((inc) => (
+          {incomes.map((inc, i) => (
             <li key={inc.id} className="flex items-center gap-3 p-3">
+              <ReorderButtons
+                onUp={() => move(inc, 'up')}
+                onDown={() => move(inc, 'down')}
+                isFirst={i === 0}
+                isLast={i === incomes.length - 1}
+              />
               <button
                 onClick={() => toggle(inc)}
                 className={`w-10 h-6 rounded-full relative transition shrink-0 ${inc.active ? 'bg-emerald-600' : 'bg-slate-600'}`}
