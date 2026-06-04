@@ -11,23 +11,26 @@ export function formatEuro(cents) {
   return `€ ${EUR.format(value)}`
 }
 
-// Strip everything except digits, dots (thousands) and a single comma (decimal).
-// Used to keep money inputs numeric as the user types / pastes.
+// Keep digits and a SINGLE decimal separator — dot or comma, whichever is typed first
+// (the other type, and any extras, are dropped). No thousands separators on input, so
+// the user never has to remember which one to use.
 export function sanitizeAmount(raw) {
-  let s = String(raw).replace(/[^\d.,]/g, '')
-  const firstComma = s.indexOf(',')
-  if (firstComma !== -1) {
-    s = s.slice(0, firstComma + 1) + s.slice(firstComma + 1).replace(/,/g, '')
-  }
-  return s
+  const s = String(raw).replace(/[^\d.,]/g, '')
+  const i = s.search(/[.,]/)
+  if (i === -1) return s
+  const intPart = s.slice(0, i).replace(/[.,]/g, '')
+  const decPart = s.slice(i + 1).replace(/[.,]/g, '')
+  return intPart + s[i] + decPart
 }
 
-// "1.234,56" | "1234,56" | "1234.56" | 1234.56 -> 123456 (cents).
-// Tolerates Italian decimal comma and thousands dots.
+// "12,50" | "12.50" | 12.5 -> 1250 (cents). Dot and comma are both treated as the
+// decimal separator; only the first one counts.
 export function eurosToCents(input) {
   if (typeof input === 'number') return Math.round(input * 100)
-  const normalized = String(input).trim().replace(/\./g, '').replace(',', '.')
-  const n = parseFloat(normalized)
+  let s = String(input).trim().replace(/,/g, '.')
+  const i = s.indexOf('.')
+  if (i !== -1) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '')
+  const n = parseFloat(s)
   return Number.isFinite(n) ? Math.round(n * 100) : 0
 }
 

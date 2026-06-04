@@ -8,6 +8,7 @@ import { eurosToCents, formatEuro, monthlyAmount } from '../../utils/formatters.
 import { CADENCES } from '../../constants.js'
 import AmountInput from '../AmountInput.jsx'
 import ReorderButtons from '../ReorderButtons.jsx'
+import ItemDetailModal from '../ItemDetailModal.jsx'
 import Modal from '../Modal.jsx'
 import Section from './Section.jsx'
 
@@ -39,7 +40,7 @@ function RecurringEditor({ template, onClose }) {
   }
 
   return (
-    <Modal title={t('settings.addRecurring')} onClose={onClose}>
+    <Modal title={template?.id ? t('settings.editRecurring') : t('settings.addRecurring')} onClose={onClose}>
       <div className="flex flex-col gap-4">
         <AmountInput className={FIELD} placeholder={t('form.amount')} value={amount} onChange={setAmount} />
         <select className={FIELD} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
@@ -79,21 +80,42 @@ export default function RecurringSection() {
   const templates = useRecurringTemplates()
   const { map } = useCategories()
   const [editing, setEditing] = useState(null)
+  const [detail, setDetail] = useState(null)
 
-  async function toggle(tp) {
-    await saveRecurringTemplate({ ...tp, active: !tp.active })
-    reload()
-  }
-  async function remove(tp) {
-    if (!window.confirm(t('common.deleteConfirm'))) return
-    await deleteRecurringTemplate(tp.id)
-    reload()
-    showToast(t('toast.removed'))
-  }
   async function move(tp, dir) {
     await moveItem('recurring_templates', tp.id, dir)
     reload()
   }
+  async function toggleDetail() {
+    const updated = { ...detail, active: !detail.active }
+    await saveRecurringTemplate(updated)
+    setDetail(updated)
+    reload()
+  }
+  function editFromDetail() {
+    setEditing(detail)
+    setDetail(null)
+  }
+  function cloneFromDetail() {
+    const { id, order, ...rest } = detail
+    setEditing(rest)
+    setDetail(null)
+  }
+  async function removeFromDetail() {
+    if (!window.confirm(t('common.deleteConfirm'))) return
+    await deleteRecurringTemplate(detail.id)
+    reload()
+    showToast(t('toast.removed'))
+    setDetail(null)
+  }
+
+  const detailCat = detail ? map[detail.categoryId] : null
+  const detailMonths = detail ? detail.intervalMonths || 1 : 1
+  const detailSecondary = detail
+    ? `${formatEuro(detail.amount)} · ${t('recurrence.' + detailMonths)}${
+        detailMonths > 1 ? ` · ${t('settings.perMonthApprox', { amount: formatEuro(monthlyAmount(detail.amount, detailMonths)) })}` : ''
+      }`
+    : ''
 
   return (
     <>
@@ -110,38 +132,41 @@ export default function RecurringSection() {
             const cat = map[tp.categoryId]
             const months = tp.intervalMonths || 1
             return (
-              <li key={tp.id} className="flex items-center gap-3 p-3">
-                <ReorderButtons
-                  onUp={() => move(tp, 'up')}
-                  onDown={() => move(tp, 'down')}
-                  isFirst={i === 0}
-                  isLast={i === templates.length - 1}
-                />
-                <button
-                  onClick={() => toggle(tp)}
-                  className={`w-10 h-6 rounded-full relative transition shrink-0 ${tp.active ? 'bg-emerald-600' : 'bg-slate-600'}`}
-                  aria-label="toggle"
-                >
-                  <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${tp.active ? 'left-[18px]' : 'left-0.5'}`} />
-                </button>
-                <span className="text-lg shrink-0">{cat?.icon || '📦'}</span>
-                <span className="flex-1 min-w-0">
-                  <span className="block truncate">{tp.note || cat?.name || '—'}</span>
-                  <span className="block text-xs text-slate-500">
-                    {t('recurrence.' + months)}
-                    {months > 1 && ` · ${t('settings.perMonthApprox', { amount: formatEuro(monthlyAmount(tp.amount, months)) })}`}
+              <li key={tp.id} className="flex items-center gap-2 p-3">
+                <ReorderButtons onUp={() => move(tp, 'up')} onDown={() => move(tp, 'down')} isFirst={i === 0} isLast={i === templates.length - 1} />
+                <button onClick={() => setDetail(tp)} className="flex-1 flex items-center gap-3 min-w-0 text-left">
+                  <span className="text-lg shrink-0">{cat?.icon || '📦'}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className={`block truncate ${tp.active ? '' : 'text-slate-500 line-through'}`}>{tp.note || cat?.name || '—'}</span>
+                    <span className="block text-xs text-slate-500">
+                      {t('recurrence.' + months)}
+                      {months > 1 && ` · ${t('settings.perMonthApprox', { amount: formatEuro(monthlyAmount(tp.amount, months)) })}`}
+                    </span>
                   </span>
-                </span>
-                <span className="font-semibold whitespace-nowrap">{formatEuro(tp.amount)}</span>
-                <button onClick={() => setEditing(tp)} className="text-slate-400 px-1" aria-label="edit">✎</button>
-                <button onClick={() => remove(tp)} className="text-rose-400 px-1" aria-label="delete">🗑</button>
+                  <span className="font-semibold whitespace-nowrap">{formatEuro(tp.amount)}</span>
+                </button>
               </li>
             )
           })}
           {templates.length === 0 && <li className="p-3 text-slate-500 text-sm">—</li>}
         </ul>
       </Section>
+
       {editing && <RecurringEditor template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {detail && (
+        <ItemDetailModal
+          title={t('settings.recurringDetail')}
+          icon={detailCat?.icon || '📦'}
+          primary={detail.note || detailCat?.name || '—'}
+          secondary={detailSecondary}
+          active={detail.active}
+          onToggle={toggleDetail}
+          onEdit={editFromDetail}
+          onClone={cloneFromDetail}
+          onDelete={removeFromDetail}
+          onClose={() => setDetail(null)}
+        />
+      )}
     </>
   )
 }
