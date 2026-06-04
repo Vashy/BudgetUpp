@@ -48,6 +48,13 @@ npm run preview -- --port 4173      # terminal 1
 ngrok http 4173                     # terminal 2  → prints https://xxxx.ngrok-free.app
 ```
 
+> **Shortcut:** `npm run phone` builds, then opens a split tmux window with `preview` and `ngrok`
+> side by side (needs `tmux` + `ngrok`). The ngrok pane shows the URL to open on your phone.
+>
+> For a **stable URL** — so the installed app **updates in place and keeps its data** — claim your
+> free ngrok static domain (ngrok dashboard) and run:
+> `NGROK_DOMAIN=yourname.ngrok-free.app npm run phone`.
+
 On the phone:
 1. Open the `https://….ngrok-free.app` URL (tap **Visit Site** past ngrok's warning page).
 2. Browser menu **⋮** → **Install app** (Italian: *Installa app*).
