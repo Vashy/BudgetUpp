@@ -11,7 +11,8 @@ export default function BackupRestore() {
   const fileRef = useRef(null)
 
   async function onExport() {
-    await downloadBackup()
+    const ok = await downloadBackup()
+    if (!ok) return // user cancelled the share/save dialog
     reload() // lastExportDate changed → refresh the reminder
     showToast(t('backup.exportDone'))
   }

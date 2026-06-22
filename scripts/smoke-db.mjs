@@ -19,7 +19,7 @@ import {
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
-import { eurosToCents, monthlyAmount, sanitizeAmount, todayLocale } from '../src/utils/formatters.js'
+import { eurosToCents, localTimestamp, monthlyAmount, sanitizeAmount, todayLocale } from '../src/utils/formatters.js'
 
 let pass = 0
 let fail = 0
@@ -70,6 +70,7 @@ check('sanitizeAmount allows a dot decimal', sanitizeAmount('12.50') === '12.50'
 check('sanitizeAmount keeps only the first separator', sanitizeAmount('1.2,3') === '1.23')
 check('eurosToCents parses comma decimal', eurosToCents('12,50') === 1250)
 check('eurosToCents parses dot decimal', eurosToCents('12.50') === 1250)
+check('localTimestamp YYYY-MM-DD_HH-MM-SS', localTimestamp(new Date(2026, 5, 4, 9, 5, 3)) === '2026-06-04_09-05-03')
 
 // ── derived budget (replicates useBudget) ──
 await saveIncome({ name: 'Stipendio', amount: 200000, intervalMonths: 1 }) // 2000/mo

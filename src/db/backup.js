@@ -1,6 +1,6 @@
 import { getDB, STORES } from './db.js'
 import { getSetting, setSetting } from './queries.js'
-import { addDays, daysBetween, todayLocale } from '../utils/formatters.js'
+import { addDays, daysBetween, localTimestamp, todayLocale } from '../utils/formatters.js'
 
 const VERSION = 1
 
@@ -35,19 +35,60 @@ export async function importAll(data) {
   await tx.done
 }
 
-// Serialize + trigger a file download, then record the export date.
+// Save the backup, letting the user choose where. Returns false if they cancelled
+// (so the caller skips the toast / lastExportDate update), true otherwise.
 export async function downloadBackup() {
   const json = JSON.stringify(await exportAll(), null, 2)
-  const blob = new Blob([json], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
+  const filename = `budget-backup-${localTimestamp()}.json`
+  const ok = await writeBackup(json, filename)
+  if (ok) await setSetting('meta.lastExportDate', todayLocale())
+  return ok
+}
+
+// FIXME: this does not work yet — the save-location picker / share path
+// fails in practice; needs investigation before relying on it.
+async function writeBackup(json, filename) {
+  const file = new File([json], filename, { type: 'application/json' })
+
+  // Desktop Chromium: a real save dialog with folder + filename choice.
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(json)
+      await writable.close()
+      return true
+    } catch (e) {
+      if (e?.name === 'AbortError') return false // user cancelled
+      // otherwise fall through to the next method
+    }
+  }
+
+  // Mobile (and any browser with Web Share for files): share sheet → save anywhere.
+  // Don't gate on canShare() — Brave reports it false yet still shares fine; just try.
+  if (navigator.share) {
+    try {
+      await navigator.share({ files: [file], title: filename })
+      return true
+    } catch (e) {
+      if (e?.name === 'AbortError') return false // user dismissed the sheet
+      // file sharing genuinely unsupported here → fall through to download
+    }
+  }
+
+  // Fallback: classic download to the default folder.
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
   const a = document.createElement('a')
   a.href = url
-  a.download = `budget-backup-${todayLocale()}.json`
+  a.download = filename
   document.body.appendChild(a)
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
-  await setSetting('meta.lastExportDate', todayLocale())
+  return true
 }
 
 // Whether to nudge the user to back up, plus the info the banner needs.

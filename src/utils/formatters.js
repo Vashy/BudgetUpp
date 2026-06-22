@@ -53,6 +53,12 @@ export function todayLocale(date = new Date()) {
   return `${y}-${m}-${d}`
 }
 
+// Local 'YYYY-MM-DD_HH-MM-SS' — for unique export filenames (no (1)/(2) collisions).
+export function localTimestamp(date = new Date()) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${todayLocale(date)}_${p(date.getHours())}-${p(date.getMinutes())}-${p(date.getSeconds())}`
+}
+
 // Whole days between two 'YYYY-MM-DD' strings (a - b). Infinity if b is missing/invalid.
 export function daysBetween(a, b) {
   if (!b) return Infinity

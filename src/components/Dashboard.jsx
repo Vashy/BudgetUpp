@@ -45,7 +45,8 @@ export default function Dashboard({ onNavigate }) {
   }
 
   async function exportNow() {
-    await downloadBackup()
+    const ok = await downloadBackup()
+    if (!ok) return
     reload()
     showToast(t('backup.exportDone'))
   }
