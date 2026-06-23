@@ -54,6 +54,7 @@
     "amount": "Importo",
     "category": "Categoria",
     "date": "Data",
+    "time": "Ora",
     "note": "Nota",
     "notePlaceholder": "Descrizione (opzionale)",
     "amountRequired": "Inserisci un importo"

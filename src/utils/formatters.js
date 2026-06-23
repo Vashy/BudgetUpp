@@ -59,6 +59,24 @@ export function localTimestamp(date = new Date()) {
   return `${todayLocale(date)}_${p(date.getHours())}-${p(date.getMinutes())}-${p(date.getSeconds())}`
 }
 
+// Local 'HH:MM' from a Date (defaults to now) — prefills the expense time-of-day input.
+// '' on an invalid date so a bad/absent createdAt never renders as 'NaN:NaN'.
+export function timeLocale(date = new Date()) {
+  if (Number.isNaN(date?.getTime?.())) return ''
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(date.getHours())}:${p(date.getMinutes())}`
+}
+
+// Orderable instant from a LOCAL day + 'HH:MM'. Seconds/millis come from the real save
+// moment so same-minute entries still get a deterministic newest-first order. Returns ISO
+// (UTC) — only ever compared, never decoded back to a calendar day.
+export function composeTimestamp(ymd, hm, now = new Date()) {
+  const d = new Date(`${ymd}T${hm || '00:00'}:00`)
+  if (Number.isNaN(d.getTime())) return now.toISOString()
+  d.setSeconds(now.getSeconds(), now.getMilliseconds())
+  return d.toISOString()
+}
+
 // Whole days between two 'YYYY-MM-DD' strings (a - b). Infinity if b is missing/invalid.
 export function daysBetween(a, b) {
   if (!b) return Infinity

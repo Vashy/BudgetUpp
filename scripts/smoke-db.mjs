@@ -45,6 +45,14 @@ const m = Number(today.slice(5, 7))
 // ── variable expense + category reassign ──
 const e = await saveExpense({ amount: 1234, categoryId: 'cibo', note: 'test', date: today })
 check('expense lands in current month', (await getExpensesForMonth(y, m)).some((x) => x.id === e.id))
+
+// ── same-day rows order by createdAt, newest first ──
+const older = await saveExpense({ amount: 100, categoryId: 'altro', date: today, createdAt: '2000-01-01T10:00:00.000Z' })
+const newer = await saveExpense({ amount: 200, categoryId: 'altro', date: today, createdAt: '2000-01-01T11:00:00.000Z' })
+const sameDay = (await getExpensesForMonth(y, m)).filter((x) => x.id === older.id || x.id === newer.id)
+check('same-day rows ordered by createdAt desc', sameDay[0]?.id === newer.id && sameDay[1]?.id === older.id)
+const edited = await saveExpense({ id: newer.id, amount: 999, categoryId: 'altro', date: today })
+check('edit preserves createdAt', edited.createdAt === newer.createdAt)
 await deleteCategory('cibo')
 check('deleted category gone', !(await getCategoriesMap())['cibo'])
 check(

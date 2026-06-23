@@ -150,16 +150,29 @@ export async function getExpenses() {
   return (await getDB()).getAll('expenses')
 }
 
-// Expenses in a given year+month (month 1-12), newest first.
+// Expenses in a given year+month (month 1-12), newest first. Tie-break same-day rows by
+// createdAt (entry instant) so the latest-added shows on top; rows predating createdAt
+// (no field) sort last within their day.
 export async function getExpensesForMonth(year, month) {
   const prefix = monthPrefix(year, month)
   const all = await getExpenses()
   return all
     .filter((e) => String(e.date).slice(0, 7) === prefix)
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1
+      const ca = a.createdAt || '', cb = b.createdAt || ''
+      return ca < cb ? 1 : ca > cb ? -1 : 0
+    })
 }
 
 export async function saveExpense(exp) {
+  const db = await getDB()
+  // createdAt = entry instant, set once and preserved across edits. UTC ISO is fine here:
+  // it's an ordering timestamp, never decoded back into a calendar day.
+  const createdAt =
+    exp.createdAt ||
+    (exp.id ? (await db.get('expenses', exp.id))?.createdAt : null) ||
+    new Date().toISOString()
   const row = {
     id: exp.id || uid(),
     date: exp.date || todayLocale(),
@@ -167,8 +180,9 @@ export async function saveExpense(exp) {
     categoryId: exp.categoryId || ALTRO_ID,
     note: exp.note ?? '',
     recurringId: exp.recurringId ?? null,
+    createdAt,
   }
-  await (await getDB()).put('expenses', row)
+  await db.put('expenses', row)
   return row
 }
 

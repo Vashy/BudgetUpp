@@ -3,7 +3,7 @@ import { saveExpense } from '../db/queries.js'
 import { useCategories } from '../hooks/useCategories.js'
 import { useApp } from '../state/app.jsx'
 import { useT } from '../i18n/index.jsx'
-import { eurosToCents, todayLocale } from '../utils/formatters.js'
+import { eurosToCents, todayLocale, timeLocale, composeTimestamp } from '../utils/formatters.js'
 import AmountInput from './AmountInput.jsx'
 import Modal from './Modal.jsx'
 
@@ -19,6 +19,10 @@ export default function ExpenseForm({ prefill = {} }) {
   )
   const [categoryId, setCategoryId] = useState(prefill.categoryId || '')
   const [date, setDate] = useState(prefill.date || todayLocale())
+  // Time-of-day: from the existing entry's instant when editing, otherwise now. Drives the
+  // createdAt ordering key so retroactive entries sort correctly within their day.
+  const editTime = prefill.createdAt ? timeLocale(new Date(prefill.createdAt)) : ''
+  const [time, setTime] = useState(editTime || timeLocale())
   const [note, setNote] = useState(prefill.note || '')
   const [error, setError] = useState('')
 
@@ -33,6 +37,10 @@ export default function ExpenseForm({ prefill = {} }) {
       setError(t('form.amountRequired'))
       return null
     }
+    // Keep the original instant on an edit that left day & time untouched; otherwise (new
+    // entry, or retroactive day/time change) build a fresh ordering key from the chosen values.
+    const unchanged = isEdit && date === prefill.date && time === editTime
+    const createdAt = unchanged ? prefill.createdAt : composeTimestamp(date, time)
     return saveExpense({
       id: prefill.id,
       date,
@@ -40,6 +48,7 @@ export default function ExpenseForm({ prefill = {} }) {
       categoryId: categoryId || undefined,
       note: note.trim(),
       recurringId: prefill.recurringId ?? null,
+      createdAt,
     })
   }
 
@@ -90,10 +99,16 @@ export default function ExpenseForm({ prefill = {} }) {
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-sm text-slate-400">{t('form.date')}</span>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
-        </label>
+        <div className="flex gap-2">
+          <label className="flex flex-col gap-1 flex-1">
+            <span className="text-sm text-slate-400">{t('form.date')}</span>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm text-slate-400">{t('form.time')}</span>
+            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={field} />
+          </label>
+        </div>
 
         <label className="flex flex-col gap-1">
           <span className="text-sm text-slate-400">{t('form.note')}</span>
