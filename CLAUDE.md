@@ -47,6 +47,8 @@ Budget is **auto-derived** from income minus fixed costs; a per-month override i
 
 ### PWA constraints
 - Service worker via vite-plugin-pwa (`generateSW`): **Workbox precache** (revisioned) + `registerType: 'autoUpdate'` — NOT a runtime `CacheFirst` rule on the shell (that strands users on a stale `index.html` after deploy). App must work 100% offline after first load.
+- **Manifest link must carry `crossorigin="use-credentials"`** (`useCredentials: true` in the VitePWA options). `<link rel="manifest">` is fetched with credentials *omitted* by default; behind a cookie-gated tunnel (ngrok free interstitial) that request gets HTML back instead of JSON, the browser sees no manifest, and Android offers a plain home-screen shortcut (browser frame, favicon icon) instead of a real install.
+- `index.html` declares `rel="icon"` + `apple-touch-icon` — without them the browser probes `/favicon.ico` (404) and any fallback shortcut has no icon.
 - Request `navigator.storage.persist()` at startup (in `main.jsx`/`App.jsx`) so the browser doesn't evict IndexedDB under storage pressure.
 - Target Android Chrome install (no Play Store). `display: standalone`, `orientation: portrait`, theme/bg `#0f172a`.
 

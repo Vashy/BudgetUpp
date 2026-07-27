@@ -13,8 +13,13 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
+      // <link rel="manifest"> is fetched with credentials OMITTED by default, so cookie-gated
+      // origins (e.g. the ngrok free interstitial) answer it with HTML instead of the manifest →
+      // browser sees no manifest → "create shortcut" instead of a real install. Send the cookies.
+      useCredentials: true,
       includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png'],
       manifest: {
+        id: '/',
         name: 'Budget',
         short_name: 'Budget',
         description: 'Budget personale offline-first',
