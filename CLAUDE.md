@@ -21,7 +21,7 @@ The smoke script substitutes for click-testing the data layer (no browser availa
 
 ## Architecture
 
-Bottom-tab PWA, three screens via state-based tab nav (no router). Shared app glue — a data-version `reload()` trigger that hooks depend on to refetch after mutations, a toast, and the global expense add/edit modal — lives in `src/state/app.jsx` (`useApp`). Layout: `components/` (+ `components/settings/`), `db/`, `hooks/`, `i18n/`, `state/`, `utils/`. Data hooks (`useBudget`, `useCategories`, `useMonthExpenses`, …) re-query whenever `dataVersion` bumps.
+Bottom-tab PWA, three screens via state-based tab nav (no router). Shared app glue — a data-version `reload()` trigger that hooks depend on to refetch after mutations, a toast, the global expense add/edit modal, and the in-app confirm dialog (`askConfirm`) — lives in `src/state/app.jsx` (`useApp`). Layout: `components/` (+ `components/settings/`), `db/`, `hooks/`, `i18n/`, `state/`, `utils/`. Data hooks (`useBudget`, `useCategories`, `useMonthExpenses`, …) re-query whenever `dataVersion` bumps.
 
 **Data layer (`src/db/`)** — IndexedDB `budget-app`, all CRUD funnels through `queries.js`; store setup in `db.js`; backup logic isolated in `backup.js`. Stores: `incomes`, `settings` (key-value), `monthly_overrides`, `categories` (emoji-prepopulated), `expenses`, `recurring_templates`, `month_locks` (DB v2, keyed `YYYY-MM`). Schema bumps go in `db.js` `upgrade()`: guard fresh-install-only writes with `oldVersion < 1`, and list stores added after backup v1 in `OPTIONAL_STORES` so older backups still import. Settings keys are namespaced: `pref.*` = user preferences (`pref.currency`), `meta.*` = app housekeeping (`meta.lastExportDate`, `meta.reminderSnoozedUntil`).
 
@@ -56,6 +56,7 @@ Budget is **auto-derived** from income minus fixed costs; a per-month override i
 
 ## UI conventions
 - Dark mode fixed (not system preference), bg `#0f172a`.
+- Confirmations go through `await askConfirm(message, { confirmLabel, danger })` from `useApp()`, rendered by `ConfirmDialog` above any open modal. Never `window.confirm`: it can't be styled and shows the site origin (the ngrok domain) in the installed app. Destructive actions pass `danger: true` and a specific verb as `confirmLabel`.
 - Italian UI via i18n catalog; currency EUR formatted `€ 1.234,56` (`formatEuro(cents)` in `utils/formatters.js`).
 - Mobile-first 375–430px.
 - Month-navigation arrows (`< >`) inspect past months **without** changing the working "current" month.

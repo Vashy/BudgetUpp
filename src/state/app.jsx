@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react'
 
-// App-wide glue: a data-version bump to refetch after mutations, a toast, and the
-// global expense add/edit modal (openable from FAB, list, detail).
+// App-wide glue: a data-version bump to refetch after mutations, a toast, the global
+// expense add/edit modal (openable from FAB, list, detail), and the in-app confirm dialog.
 const AppContext = createContext(null)
 
 export function AppProvider({ children }) {
@@ -22,6 +22,25 @@ export function AppProvider({ children }) {
   const openExpenseForm = useCallback((prefill = {}) => setExpenseForm({ prefill }), [])
   const closeExpenseForm = useCallback(() => setExpenseForm(null), [])
 
+  // In-app replacement for window.confirm: `if (!(await askConfirm(msg, opts))) return`.
+  // opts: { confirmLabel, danger }. A new request cancels a pending one.
+  const [confirmRequest, setConfirmRequest] = useState(null) // null | { message, confirmLabel, danger }
+  const confirmResolve = useRef(null)
+  const askConfirm = useCallback(
+    (message, opts = {}) =>
+      new Promise((resolve) => {
+        confirmResolve.current?.(false)
+        confirmResolve.current = resolve
+        setConfirmRequest({ message, ...opts })
+      }),
+    [],
+  )
+  const settleConfirm = useCallback((ok) => {
+    confirmResolve.current?.(ok)
+    confirmResolve.current = null
+    setConfirmRequest(null)
+  }, [])
+
   const value = {
     dataVersion,
     reload,
@@ -30,6 +49,9 @@ export function AppProvider({ children }) {
     expenseForm,
     openExpenseForm,
     closeExpenseForm,
+    confirmRequest,
+    askConfirm,
+    settleConfirm,
   }
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

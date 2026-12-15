@@ -23,7 +23,7 @@ export default function ExpenseList() {
 
   const { expenses, total } = useMonthExpenses(year, month)
   const { map } = useCategories()
-  const { reload, showToast, openExpenseForm } = useApp()
+  const { reload, showToast, openExpenseForm, askConfirm } = useApp()
 
   function shift(delta) {
     let m = month + delta
@@ -43,7 +43,7 @@ export default function ExpenseList() {
   const filtered = q ? expenses.filter((e) => (e.note || '').toLowerCase().includes(q)) : expenses
 
   async function remove(e) {
-    if (!window.confirm(t('expenses.deleteConfirm'))) return
+    if (!(await askConfirm(t('expenses.deleteConfirm'), { confirmLabel: t('common.delete'), danger: true }))) return
     await deleteExpense(e.id)
     reload()
     showToast(t('toast.deleted'))

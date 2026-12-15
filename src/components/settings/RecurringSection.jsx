@@ -76,7 +76,7 @@ function RecurringEditor({ template, onClose }) {
 
 export default function RecurringSection() {
   const t = useT()
-  const { reload, showToast } = useApp()
+  const { reload, showToast, askConfirm } = useApp()
   const templates = useRecurringTemplates()
   const { map } = useCategories()
   const [editing, setEditing] = useState(null)
@@ -102,7 +102,7 @@ export default function RecurringSection() {
     setDetail(null)
   }
   async function removeFromDetail() {
-    if (!window.confirm(t('common.deleteConfirm'))) return
+    if (!(await askConfirm(t('common.deleteConfirm'), { confirmLabel: t('common.delete'), danger: true }))) return
     await deleteRecurringTemplate(detail.id)
     reload()
     showToast(t('toast.removed'))

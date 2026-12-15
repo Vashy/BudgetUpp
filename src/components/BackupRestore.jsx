@@ -7,7 +7,7 @@ import Section from './settings/Section.jsx'
 
 export default function BackupRestore() {
   const t = useT()
-  const { reload, showToast } = useApp()
+  const { reload, showToast, askConfirm } = useApp()
   const fileRef = useRef(null)
 
   async function onExport() {
@@ -34,7 +34,7 @@ export default function BackupRestore() {
       showToast(t('backup.importInvalid'))
       return
     }
-    if (!window.confirm(t('backup.overwriteConfirm'))) return
+    if (!(await askConfirm(t('backup.overwriteConfirm'), { confirmLabel: t('backup.overwriteCta'), danger: true }))) return
 
     await importAll(data)
     reload()
@@ -42,7 +42,7 @@ export default function BackupRestore() {
   }
 
   async function onReset() {
-    if (!window.confirm(t('backup.resetConfirm'))) return
+    if (!(await askConfirm(t('backup.resetConfirm'), { confirmLabel: t('backup.resetCta'), danger: true }))) return
     await resetData()
     reload()
     showToast(t('backup.resetDone'))

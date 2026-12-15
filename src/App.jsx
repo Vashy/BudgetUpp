@@ -6,10 +6,11 @@ import ExpenseList from './components/ExpenseList.jsx'
 import ExpenseForm from './components/ExpenseForm.jsx'
 import Settings from './components/Settings.jsx'
 import Toast from './components/Toast.jsx'
+import ConfirmDialog from './components/ConfirmDialog.jsx'
 
 function Shell() {
   const [tab, setTab] = useState('dashboard')
-  const { expenseForm, toast } = useApp()
+  const { expenseForm, toast, confirmRequest, settleConfirm } = useApp()
 
   return (
     <div className="min-h-full flex flex-col max-w-md mx-auto">
@@ -21,6 +22,7 @@ function Shell() {
 
       <BottomNav activeTab={tab} onChange={setTab} />
       {expenseForm && <ExpenseForm key={JSON.stringify(expenseForm.prefill)} prefill={expenseForm.prefill} />}
+      {confirmRequest && <ConfirmDialog {...confirmRequest} onSettle={settleConfirm} />}
       {toast && <Toast message={toast.message} />}
     </div>
   )

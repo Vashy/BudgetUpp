@@ -54,7 +54,7 @@ function CategoryEditor({ category, onClose }) {
 
 export default function CategoriesSection() {
   const t = useT()
-  const { reload, showToast } = useApp()
+  const { reload, showToast, askConfirm } = useApp()
   const { categories } = useCategories()
   const [editing, setEditing] = useState(null)
   const [detail, setDetail] = useState(null)
@@ -77,7 +77,7 @@ export default function CategoriesSection() {
       showToast(t('settings.cannotDeleteAltro'))
       return
     }
-    if (!window.confirm(t('settings.deleteCategoryConfirm'))) return
+    if (!(await askConfirm(t('settings.deleteCategoryConfirm'), { confirmLabel: t('common.delete'), danger: true }))) return
     await deleteCategory(detail.id)
     reload()
     showToast(t('toast.removed'))

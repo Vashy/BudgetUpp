@@ -29,14 +29,14 @@ export default function Dashboard({ onNavigate }) {
   const [month, setMonth] = useState(now.getMonth() + 1) // 1-12
   const budget = useBudget(year, month)
   const { map } = useCategories()
-  const { openExpenseForm, reload, showToast } = useApp()
+  const { openExpenseForm, reload, showToast, askConfirm } = useApp()
   const reminder = useBackupReminder()
   const [detail, setDetail] = useState(null)
   const [lockSheet, setLockSheet] = useState(null) // null | { from: [y, m] | null, count }
   const monthLabel = `${MONTHS[month - 1]} ${year}`
 
   async function removeExpense(e) {
-    if (!window.confirm(t('expenses.deleteConfirm'))) return
+    if (!(await askConfirm(t('expenses.deleteConfirm'), { confirmLabel: t('common.delete'), danger: true }))) return
     await deleteExpense(e.id)
     reload()
     showToast(t('toast.deleted'))
@@ -69,7 +69,11 @@ export default function Dashboard({ onNavigate }) {
     else showToast(n > 1 ? t('lock.lockedMany', { count: n }) : t('lock.locked'))
   }
   async function unlock() {
-    if (!window.confirm(t('lock.unlockConfirm', { month: monthLabel }))) return
+    const ok = await askConfirm(t('lock.unlockConfirm', { month: monthLabel }), {
+      confirmLabel: t('lock.unlockCta'),
+      danger: true,
+    })
+    if (!ok) return
     await unlockMonth(year, month)
     reload()
     showToast(t('lock.unlocked'))

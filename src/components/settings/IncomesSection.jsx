@@ -60,7 +60,7 @@ function IncomeEditor({ income, onClose }) {
 
 export default function IncomesSection() {
   const t = useT()
-  const { reload, showToast } = useApp()
+  const { reload, showToast, askConfirm } = useApp()
   const incomes = useIncomes()
   const [editing, setEditing] = useState(null) // null | 'new' | income (edit/clone)
   const [detail, setDetail] = useState(null)
@@ -85,7 +85,7 @@ export default function IncomesSection() {
     setDetail(null)
   }
   async function removeFromDetail() {
-    if (!window.confirm(t('common.deleteConfirm'))) return
+    if (!(await askConfirm(t('common.deleteConfirm'), { confirmLabel: t('common.delete'), danger: true }))) return
     await deleteIncome(detail.id)
     reload()
     showToast(t('toast.removed'))

@@ -1,7 +1,8 @@
 // Mobile-first modal: bottom sheet on phones, centered card on wider screens.
-export default function Modal({ title, onClose, children }) {
+// `layer` = z-index class, raised only for dialogs that must cover other modals.
+export default function Modal({ title, onClose, children, layer = 'z-50' }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div className={`fixed inset-0 ${layer} flex items-end sm:items-center justify-center`}>
       <button aria-label="close" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div className="relative w-full sm:max-w-md max-h-[90vh] overflow-y-auto bg-slate-800 rounded-t-2xl sm:rounded-2xl shadow-xl">
         <div className="p-5">
