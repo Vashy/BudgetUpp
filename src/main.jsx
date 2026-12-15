@@ -3,6 +3,10 @@ import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import { I18nProvider } from './i18n/index.jsx'
 import './index.css'
+import { renewNgrokPass } from './pwa.js'
+
+// Before the service worker's first update check of this launch (see pwa.js).
+renewNgrokPass()
 
 // Ask for persistent storage at startup so Chrome doesn't evict IndexedDB under storage pressure.
 // When the PWA is installed to the Android home screen this is granted automatically.

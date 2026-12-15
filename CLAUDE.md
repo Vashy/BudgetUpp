@@ -8,7 +8,7 @@ Implemented — all 7 build milestones. Stack installed; production build and th
 
 ## Stack & commands
 
-React 18 + Vite, vite-plugin-pwa (`generateSW` + `autoUpdate`), Tailwind CSS, `idb`. No backend / accounts / cloud — all data on-device.
+React 18 + Vite, vite-plugin-pwa (`generateSW` + `prompt` updates), Tailwind CSS, `idb`. No backend / accounts / cloud — all data on-device.
 
 - `npm install` — deps (already installed)
 - `npm run dev` — dev server
@@ -48,7 +48,9 @@ Budget is **auto-derived** from income minus fixed costs; a per-month override i
 - **i18n**: all UI strings go through `useT()` → `t('namespace.key')`, sourced from `src/i18n/locales/it.json` (lightweight custom context, zero deps). Adding a language = drop `en.json`. Category names are user data, NOT catalog keys. Number/date/currency formatting stays in `utils/formatters.js`.
 
 ### PWA constraints
-- Service worker via vite-plugin-pwa (`generateSW`): **Workbox precache** (revisioned) + `registerType: 'autoUpdate'` — NOT a runtime `CacheFirst` rule on the shell (that strands users on a stale `index.html` after deploy). App must work 100% offline after first load.
+- Service worker via vite-plugin-pwa (`generateSW`): **Workbox precache** (revisioned) — NOT a runtime `CacheFirst` rule on the shell (that strands users on a stale `index.html` after deploy). App must work 100% offline after first load.
+- **Updates are `registerType: 'prompt'`**, registered by `components/UpdateBanner.jsx` (`useRegisterSW`, `injectRegister: false`). A new build downloads and waits; the banner "Nuova versione disponibile · Aggiorna" sends `SKIP_WAITING` and reloads. Never auto-reload: that would discard a half-typed form. `watchForUpdates` (`src/pwa.js`) checks at launch and on every return to the foreground (at most once a minute), and swallows failures (offline, tunnel down), so the current build keeps running. Settings shows `__BUILD_ID__` (build time, from `define` in `vite.config.js`) so you can see which build is live.
+- **ngrok interstitial cookie**: ngrok free answers *every* request, `sw.js` included, with its HTML warning page unless the browser holds `abuse_interstitial=<host>` (set by "Visit Site", expires after 7 days). The installed app never navigates over the network, so it never renews the cookie, and after 7 days update checks fail silently. `renewNgrokPass()` in `src/pwa.js` re-sets it on every launch on `*.ngrok(-free).{app,dev,io}` hosts. Chrome offers no install from an Incognito tab: test installs in a normal tab.
 - **Manifest link must carry `crossorigin="use-credentials"`** (`useCredentials: true` in the VitePWA options). `<link rel="manifest">` is fetched with credentials *omitted* by default; behind a cookie-gated tunnel (ngrok free interstitial) that request gets HTML back instead of JSON, the browser sees no manifest, and Android offers a plain home-screen shortcut (browser frame, favicon icon) instead of a real install.
 - `index.html` declares `rel="icon"` + `apple-touch-icon` — without them the browser probes `/favicon.ico` (404) and any fallback shortcut has no icon.
 - Request `navigator.storage.persist()` at startup (in `main.jsx`/`App.jsx`) so the browser doesn't evict IndexedDB under storage pressure.

@@ -322,7 +322,7 @@ src/i18n/
 
 - `manifest.json`: `name: "Budget"`, `short_name: "Budget"`, `display: standalone`, `orientation: portrait`, `theme_color: #0f172a`, `background_color: #0f172a`
 - Icons: SVG placeholders for 192×192 and 512×512 (dark bg, white € symbol)
-- **Service Worker** (via vite-plugin-pwa, `generateSW`): **Workbox precache** of all built assets (with revision hashes) + `registerType: 'autoUpdate'`. **Not** a runtime `CacheFirst` rule on the shell — revisioned precache avoids getting stuck on a stale `index.html` after a deploy. 100% offline after first load.
+- **Service Worker** (via vite-plugin-pwa, `generateSW`): **Workbox precache** of all built assets (with revision hashes) + `registerType: 'prompt'`: a new build waits until the user taps "Aggiorna" in an in-app banner (checked at launch and on resume), so an update never reloads over a half-typed form. **Not** a runtime `CacheFirst` rule on the shell — revisioned precache avoids getting stuck on a stale `index.html` after a deploy. 100% offline after first load.
 
 ### Persistent storage
 
@@ -388,7 +388,7 @@ public/
     icon-192.svg
     icon-512.svg
   manifest.json
-vite.config.js             # VitePWA configured (generateSW, autoUpdate)
+vite.config.js             # VitePWA configured (generateSW, prompt updates)
 ```
 
 ---

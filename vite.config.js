@@ -2,17 +2,21 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// PWA: Workbox precache (generateSW) of all built assets + autoUpdate.
+// PWA: Workbox precache (generateSW) of all built assets + 'prompt' updates: a new build waits
+// until the user taps "Aggiorna" (UpdateBanner), so a reload never discards a half-typed form.
 // NOT a runtime CacheFirst rule on the shell — revisioned precache avoids a stale index.html after deploy.
 export default defineConfig({
+  // Build stamp (ISO time, not the git hash: uncommitted builds get deployed too), shown in Settings.
+  define: { __BUILD_ID__: JSON.stringify(new Date().toISOString()) },
   // host:true exposes on the LAN; allowedHosts lets a tunnel (ngrok/cloudflared) reach `vite preview`.
   server: { host: true },
   preview: { host: true, allowedHosts: true },
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      registerType: 'prompt',
+      // Registered from UpdateBanner via virtual:pwa-register/react, not an injected script.
+      injectRegister: false,
       // <link rel="manifest"> is fetched with credentials OMITTED by default, so cookie-gated
       // origins (e.g. the ngrok free interstitial) answer it with HTML instead of the manifest →
       // browser sees no manifest → "create shortcut" instead of a real install. Send the cookies.

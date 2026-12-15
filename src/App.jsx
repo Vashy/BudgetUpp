@@ -7,6 +7,7 @@ import ExpenseForm from './components/ExpenseForm.jsx'
 import Settings from './components/Settings.jsx'
 import Toast from './components/Toast.jsx'
 import ConfirmDialog from './components/ConfirmDialog.jsx'
+import UpdateBanner from './components/UpdateBanner.jsx'
 
 function Shell() {
   const [tab, setTab] = useState('dashboard')
@@ -14,6 +15,7 @@ function Shell() {
 
   return (
     <div className="min-h-full flex flex-col max-w-md mx-auto">
+      <UpdateBanner />
       <main className="flex-1 pb-24">
         {tab === 'dashboard' && <Dashboard onNavigate={setTab} />}
         {tab === 'expenses' && <ExpenseList />}

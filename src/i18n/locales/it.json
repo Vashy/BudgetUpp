@@ -105,7 +105,8 @@
     "recurringDetail": "Spesa ricorrente",
     "recurrenceLabel": "Ricorrenza",
     "cannotDeleteAltro": "La categoria \"Altro\" non può essere eliminata",
-    "deleteCategoryConfirm": "Le spese di questa categoria passeranno a \"Altro\". Continuare?"
+    "deleteCategoryConfirm": "Le spese di questa categoria passeranno a \"Altro\". Continuare?",
+    "version": "Versione del {build}"
   },
   "backup": {
     "title": "Backup e ripristino",
@@ -133,5 +134,10 @@
     "deleted": "Spesa eliminata",
     "cloned": "Spesa clonata",
     "removed": "Eliminato"
+  },
+  "pwa": {
+    "updateAvailable": "Nuova versione disponibile",
+    "update": "Aggiorna",
+    "later": "Più tardi"
   }
 }
