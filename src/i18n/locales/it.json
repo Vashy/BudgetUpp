@@ -106,7 +106,7 @@
     "recurrenceLabel": "Ricorrenza",
     "cannotDeleteAltro": "La categoria \"Altro\" non può essere eliminata",
     "deleteCategoryConfirm": "Le spese di questa categoria passeranno a \"Altro\". Continuare?",
-    "version": "Versione del {build}"
+    "version": "Versione {build}"
   },
   "backup": {
     "title": "Backup e ripristino",

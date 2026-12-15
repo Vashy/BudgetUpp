@@ -36,15 +36,6 @@ export function eurosToCents(input) {
 
 const DATE_SHORT = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' })
 const DATE_FULL = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
-const DATE_TIME = new Intl.DateTimeFormat('it-IT', {
-  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
-})
-
-// ISO instant -> "15/12/2026, 14:32" in local time.
-export function formatDateTime(iso) {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : DATE_TIME.format(d)
-}
 
 // ISO string or 'YYYY-MM-DD' -> "3 giu" (short) or "03/06/2026" (full)
 export function formatDate(iso, style = 'short') {

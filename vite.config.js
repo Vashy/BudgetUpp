@@ -1,13 +1,33 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+// Build ID = hash of everything that goes into the bundle (not of dist/: the ID lives inside
+// it). Same source → same ID → byte-identical bundle and sw.js → the browser sees no update
+// and shows no banner. A timestamp would make every build look like a new version.
+const BUILD_INPUTS = ['src', 'public', 'index.html', 'vite.config.js', 'tailwind.config.js', 'postcss.config.js', 'package-lock.json']
+function hashBuildInputs() {
+  const h = createHash('sha256')
+  const walk = (p) => {
+    const st = statSync(p, { throwIfNoEntry: false })
+    if (!st) return
+    if (st.isDirectory()) for (const f of readdirSync(p).sort()) walk(join(p, f))
+    else h.update(p).update('\0').update(readFileSync(p)).update('\0')
+  }
+  BUILD_INPUTS.forEach(walk)
+  return h.digest('hex').slice(0, 8)
+}
+const BUILD_ID = hashBuildInputs()
+console.log(`Build ID: ${BUILD_ID}`) // match it against Settings → "Versione …" on the phone
 
 // PWA: Workbox precache (generateSW) of all built assets + 'prompt' updates: a new build waits
 // until the user taps "Aggiorna" (UpdateBanner), so a reload never discards a half-typed form.
 // NOT a runtime CacheFirst rule on the shell — revisioned precache avoids a stale index.html after deploy.
 export default defineConfig({
-  // Build stamp (ISO time, not the git hash: uncommitted builds get deployed too), shown in Settings.
-  define: { __BUILD_ID__: JSON.stringify(new Date().toISOString()) },
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) }, // shown in Settings
   // host:true exposes on the LAN; allowedHosts lets a tunnel (ngrok/cloudflared) reach `vite preview`.
   server: { host: true },
   preview: { host: true, allowedHosts: true },

@@ -1,5 +1,4 @@
 import { useT } from '../i18n/index.jsx'
-import { formatDateTime } from '../utils/formatters.js'
 import IncomesSection from './settings/IncomesSection.jsx'
 import BudgetSection from './settings/BudgetSection.jsx'
 import CategoriesSection from './settings/CategoriesSection.jsx'
@@ -16,7 +15,7 @@ export default function Settings() {
       <CategoriesSection />
       <RecurringSection />
       <BackupRestore />
-      <p className="text-center text-xs text-slate-600">{t('settings.version', { build: formatDateTime(__BUILD_ID__) })}</p>
+      <p className="text-center text-xs text-slate-600">{t('settings.version', { build: __BUILD_ID__ })}</p>
     </div>
   )
 }
