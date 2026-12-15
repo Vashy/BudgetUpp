@@ -74,6 +74,22 @@ Ad-hoc / **variable** expenses only — the ones you log by hand. Fixed recurrin
 Each contributes `amount / intervalMonths` to monthly fixed costs, which **reduce** the budget. They are
 *not* turned into `expenses` rows. See [Recurrence model](#recurrence-model).
 
+### store: `month_locks` (DB v2)
+```
+{ id: "YYYY-MM", year, month, lockedOn: "YYYY-MM-DD", lockedAt: ISO,
+  incomes: [{ sourceId, name, amount, intervalMonths, monthlyAmount }],
+  fixed:   [{ sourceId, note, categoryId, categoryName, categoryIcon, categoryColor, amount, intervalMonths, monthlyAmount }],
+  override: number | null, monthlyIncome, monthlyFixed, derivedBudget, monthlyBudget }
+```
+**Frozen budget snapshot** for a locked month: every active income and fixed cost converted to one month,
+plus that month's override, copied at lock time. A locked month reads its budget from here, so later edits
+to incomes, fixed costs or overrides only affect unlocked months. Expenses stay live
+(`remaining = monthlyBudget − Σ expenses`). Rows are self-contained copies, ready for stats and charts.
+Locking is manual, from the 🔒 next to the Dashboard month title: "this month", or "this month and every
+earlier one" (back to the first month with an expense or override, previewed as start month + count;
+past months get the current entries, and months already locked are skipped). Unlocking asks for confirmation and deletes the snapshot. Optional
+in backups, so a file exported before v2 still imports.
+
 ---
 
 ## Core logic — Budget (cashflow)
@@ -191,7 +207,8 @@ actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `
   "monthly_overrides": [...],
   "categories": [...],
   "expenses": [...],
-  "recurring_templates": [...]
+  "recurring_templates": [...],
+  "month_locks": [...]
 }
 ```
 

@@ -40,6 +40,22 @@
     "seeAll": "Vedi tutte",
     "noExpenses": "Nessuna spesa questo mese"
   },
+  "lock": {
+    "lockAria": "Blocca mese",
+    "unlockAria": "Sblocca mese",
+    "title": "Blocca {month}",
+    "hint": "Il budget del mese viene congelato così come lo vedi ora: le modifiche successive a entrate, spese fisse e limite non lo cambieranno. Le spese del mese restano modificabili.",
+    "lockThis": "Blocca questo mese",
+    "lockThrough": "Blocca questo mese e i precedenti",
+    "throughRange": "da {from} · {count} mesi da bloccare",
+    "lockedOn": "Bloccato il {date}",
+    "unlockConfirm": "Sbloccare {month}? Il budget tornerà a essere calcolato da entrate, spese fisse e limite attuali.",
+    "locked": "Mese bloccato",
+    "lockedMany": "{count} mesi bloccati",
+    "alreadyLocked": "Mese già bloccato",
+    "unlocked": "Mese sbloccato",
+    "lockedMonthHint": "I mesi con 🔒 sono bloccati: sbloccali dalla Home per modificarli."
+  },
   "expenses": {
     "title": "Spese",
     "search": "Cerca nelle note…",

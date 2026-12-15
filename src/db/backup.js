@@ -1,4 +1,4 @@
-import { getDB, STORES } from './db.js'
+import { getDB, OPTIONAL_STORES, STORES } from './db.js'
 import { getSetting, setSetting } from './queries.js'
 import { addDays, daysBetween, localTimestamp, todayLocale } from '../utils/formatters.js'
 
@@ -15,10 +15,13 @@ export async function exportAll() {
 }
 
 // Validate the full shape BEFORE any DB mutation, so a bad file never wipes data.
+// Optional stores (added after v1 shipped) may be absent, but must be arrays if present.
 export function validateBackup(data) {
   if (!data || typeof data !== 'object') return false
   if (data.version !== VERSION) return false
-  return STORES.every((s) => Array.isArray(data[s]))
+  return STORES.every((s) =>
+    OPTIONAL_STORES.includes(s) && data[s] === undefined ? true : Array.isArray(data[s]),
+  )
 }
 
 // Clear + reinsert all stores in ONE transaction. Throws (before touching the DB) on
@@ -30,7 +33,7 @@ export async function importAll(data) {
   for (const store of STORES) {
     const os = tx.objectStore(store)
     await os.clear()
-    for (const row of data[store]) await os.put(row)
+    for (const row of data[store] ?? []) await os.put(row)
   }
   await tx.done
 }

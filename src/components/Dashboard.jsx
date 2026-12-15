@@ -5,9 +5,10 @@ import { useBudget } from '../hooks/useBudget.js'
 import { useCategories } from '../hooks/useCategories.js'
 import { useBackupReminder } from '../hooks/useBackupReminder.js'
 import { downloadBackup, snoozeReminder } from '../db/backup.js'
-import { deleteExpense } from '../db/queries.js'
+import { deleteExpense, lockMonths, previewLockThrough, unlockMonth } from '../db/queries.js'
 import { formatDate, formatEuro } from '../utils/formatters.js'
 import ExpenseDetail from './ExpenseDetail.jsx'
+import Modal from './Modal.jsx'
 
 const MONTHS = [
   'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
@@ -31,6 +32,8 @@ export default function Dashboard({ onNavigate }) {
   const { openExpenseForm, reload, showToast } = useApp()
   const reminder = useBackupReminder()
   const [detail, setDetail] = useState(null)
+  const [lockSheet, setLockSheet] = useState(null) // null | { from: [y, m] | null, count }
+  const monthLabel = `${MONTHS[month - 1]} ${year}`
 
   async function removeExpense(e) {
     if (!window.confirm(t('expenses.deleteConfirm'))) return
@@ -53,6 +56,23 @@ export default function Dashboard({ onNavigate }) {
   async function snooze() {
     await snoozeReminder(3)
     reload()
+  }
+
+  async function openLockSheet() {
+    setLockSheet(await previewLockThrough(year, month))
+  }
+  async function lock(andBefore) {
+    const n = await lockMonths(year, month, { andBefore })
+    setLockSheet(null)
+    reload()
+    if (n === 0) showToast(t('lock.alreadyLocked'))
+    else showToast(n > 1 ? t('lock.lockedMany', { count: n }) : t('lock.locked'))
+  }
+  async function unlock() {
+    if (!window.confirm(t('lock.unlockConfirm', { month: monthLabel }))) return
+    await unlockMonth(year, month)
+    reload()
+    showToast(t('lock.unlocked'))
   }
 
   function shift(delta) {
@@ -79,11 +99,23 @@ export default function Dashboard({ onNavigate }) {
     <div className="flex flex-col gap-4 p-4">
       <header className="flex items-center justify-between">
         <button onClick={() => shift(-1)} className={navBtn} aria-label="prev">‹</button>
-        <h1 className="text-lg font-semibold">
-          {MONTHS[month - 1]} {year}
-        </h1>
+        <div className="flex items-center gap-1">
+          <h1 className="text-lg font-semibold">{monthLabel}</h1>
+          <button
+            onClick={() => (budget.lock ? unlock() : openLockSheet())}
+            className={`w-9 h-9 flex items-center justify-center text-lg ${budget.lock ? '' : 'opacity-40'}`}
+            aria-label={budget.lock ? t('lock.unlockAria') : t('lock.lockAria')}
+          >
+            {budget.lock ? '🔒' : '🔓'}
+          </button>
+        </div>
         <button onClick={() => shift(1)} className={navBtn} aria-label="next">›</button>
       </header>
+      {budget.lock && (
+        <p className="-mt-3 text-center text-xs text-slate-500">
+          {t('lock.lockedOn', { date: formatDate(budget.lock.lockedOn) })}
+        </p>
+      )}
 
       {reminder?.show && (
         <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex flex-col gap-2">
@@ -179,6 +211,31 @@ export default function Dashboard({ onNavigate }) {
       >
         +
       </button>
+
+      {lockSheet && (
+        <Modal title={t('lock.title', { month: monthLabel })} onClose={() => setLockSheet(null)}>
+          <p className="text-sm text-slate-400 mb-4">{t('lock.hint')}</p>
+          <div className="flex flex-col gap-2">
+            <button onClick={() => lock(false)} className="bg-emerald-600 rounded-xl px-4 py-3 font-medium">
+              {t('lock.lockThis')}
+            </button>
+            {lockSheet.count > 1 && (
+              <button onClick={() => lock(true)} className="bg-slate-700 rounded-xl px-4 py-3 font-medium">
+                {t('lock.lockThrough')}
+                <span className="block text-xs font-normal text-slate-400">
+                  {t('lock.throughRange', {
+                    from: `${MONTHS[lockSheet.from[1] - 1]} ${lockSheet.from[0]}`,
+                    count: lockSheet.count,
+                  })}
+                </span>
+              </button>
+            )}
+            <button onClick={() => setLockSheet(null)} className="text-slate-400 px-4 py-2">
+              {t('common.cancel')}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {detail && (
         <ExpenseDetail

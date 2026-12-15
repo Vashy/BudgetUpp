@@ -1,6 +1,8 @@
 // Data-layer smoke check — runs the real queries against fake-indexeddb (no browser).
 // Run: node scripts/smoke-db.mjs
 import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { openDB } from 'idb'
 import {
   getCategories,
   getCategoriesMap,
@@ -16,6 +18,12 @@ import {
   saveRecurringTemplate,
   getRecurringTemplates,
   moveItem,
+  deleteRecurringTemplate,
+  getLock,
+  getAllLocks,
+  lockMonths,
+  previewLockThrough,
+  unlockMonth,
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
@@ -116,11 +124,63 @@ check('expense added before restore', (await getExpenses()).length === before + 
 await importAll(dump)
 check('importAll restores snapshot exactly', (await getExpenses()).length === before)
 
+// ── month locks (budget snapshots) ──
+const shiftMonth = (yy, mm, d) => {
+  const i = yy * 12 + (mm - 1) + d
+  return [Math.floor(i / 12), (i % 12) + 1]
+}
+const ymKey = (yy, mm) => `${yy}-${String(mm).padStart(2, '0')}`
+const [py, pm] = shiftMonth(y, m, -1)
+const [oy, om] = shiftMonth(y, m, -3)
+check('lockMonths single → 1 newly locked', (await lockMonths(py, pm)) === 1)
+let pl = await getLock(py, pm)
+check('snapshot totals match live math (3000 / 900 / 2100)', pl?.monthlyIncome === 300000 && pl.monthlyFixed === 90000 && pl.monthlyBudget === 210000)
+check('snapshot has no override for that month', pl.override === null && pl.derivedBudget === 210000)
+check('snapshot copies active entries, amortized per month', pl.incomes.length === 2 && pl.fixed.length === 2 && pl.incomes.some((r) => r.name === 'Freelance' && r.monthlyAmount === 100000))
+check('snapshot fixed rows carry category name/icon/color', pl.fixed.every((r) => r.categoryName === 'Altro' && r.categoryIcon === '📦' && r.categoryColor === '#64748b'))
+check('snapshot lockedOn is local YYYY-MM-DD', pl.lockedOn === today)
+check('relocking a locked month is a no-op', (await lockMonths(py, pm)) === 0)
+
+const rent = (await getRecurringTemplates()).find((r) => r.note === 'Affitto')
+await saveRecurringTemplate({ ...rent, amount: 100000 }) // 800 → 1000
+check('locked month unchanged after editing a fixed cost', (await getLock(py, pm)).monthlyBudget === 210000)
+const liveFixed = (await getRecurringTemplates()).filter((r) => r.active).reduce((s, r) => s + monthlyAmount(r.amount, r.intervalMonths), 0)
+check('unlocked months see the edit (derived 1900)', mIncome - liveFixed === 190000)
+
+await saveExpense({ amount: 300, categoryId: 'altro', date: `${ymKey(oy, om)}-15` })
+await saveExpense({ amount: 1, categoryId: 'altro', date: 'garbage' }) // malformed date must not widen the range
+const preview = await previewLockThrough(y, m)
+check('previewLockThrough reports start month and count', preview.count === 3 && preview.from[0] === oy && preview.from[1] === om)
+check('lock-through locks back to first data month, skipping locked', (await lockMonths(y, m, { andBefore: true })) === 3)
+check('lock-through covers the gap months', (await getAllLocks()).map((l) => l.id).sort().join() ===
+  [shiftMonth(y, m, -3), shiftMonth(y, m, -2), shiftMonth(y, m, -1), [y, m]].map(([a, b]) => ymKey(a, b)).join())
+check('earlier locked month kept its original snapshot', (await getLock(py, pm)).monthlyBudget === 210000)
+let cl = await getLock(y, m)
+check('current-month snapshot freezes its override (1500 cap, 1900 derived)', cl.override === 150000 && cl.monthlyBudget === 150000 && cl.derivedBudget === 190000)
+await setOverride(y, m, 99900)
+check('changing a locked month override leaves the snapshot', (await getLock(y, m)).monthlyBudget === 150000)
+await deleteRecurringTemplate(rent.id)
+check('deleting a source keeps snapshot rows', (await getLock(py, pm)).fixed.some((r) => r.note === 'Affitto'))
+await unlockMonth(y, m)
+check('unlockMonth removes the snapshot', (await getLock(y, m)) === null)
+
+// ── backup with locks: export/import, and old backups without the store ──
+const lockDump = await exportAll()
+check('export includes month_locks', Array.isArray(lockDump.month_locks) && lockDump.month_locks.length === 3)
+const { month_locks: _drop, ...oldFormat } = lockDump
+check('validateBackup accepts a backup without month_locks', validateBackup(oldFormat))
+check('validateBackup rejects a non-array month_locks', !validateBackup({ ...lockDump, month_locks: {} }))
+await importAll(oldFormat)
+check('importing an old backup leaves no locks', (await getAllLocks()).length === 0)
+await importAll(lockDump)
+check('importing a backup restores locks', (await getAllLocks()).length === 3)
+
 // ── reset ──
 await resetData()
 check('resetData clears expenses', (await getExpenses()).length === 0)
 check('resetData clears incomes', (await getIncomes()).length === 0)
 check('resetData re-seeds 8 categories', (await getCategories()).length === 8)
+check('resetData clears month locks', (await getAllLocks()).length === 0)
 
 // ── reorder ──
 check('seeded categories sorted by order (cibo first)', (await getCategories())[0].id === 'cibo')
@@ -137,6 +197,19 @@ await moveItem('incomes', rb.id, 'up')
 check('moveItem up swaps neighbors', (await getIncomes())[0].id === rb.id)
 await saveIncome({ id: rb.id, name: 'B2', amount: 222, intervalMonths: 1 }) // no order passed
 check('edit preserves order', (await getIncomes())[0].id === rb.id)
+
+// ── upgrade v1 → v2: adds month_locks, keeps the user's currency ──
+globalThis.indexedDB = new IDBFactory()
+const v1 = await openDB('budget-app', 1, {
+  upgrade(db) {
+    for (const s of ['incomes', 'monthly_overrides', 'categories', 'expenses', 'recurring_templates']) db.createObjectStore(s, { keyPath: 'id' })
+    db.createObjectStore('settings', { keyPath: 'key' }).put({ key: 'pref.currency', value: 'USD' })
+  },
+})
+v1.close()
+const upgraded = await (await import('../src/db/db.js?upgrade')).getDB()
+check('upgrade creates month_locks', upgraded.objectStoreNames.contains('month_locks'))
+check('upgrade keeps pref.currency', (await upgraded.get('settings', 'pref.currency'))?.value === 'USD')
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

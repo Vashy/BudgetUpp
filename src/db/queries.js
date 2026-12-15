@@ -1,5 +1,5 @@
 import { getDB, ALTRO_ID } from './db.js'
-import { todayLocale } from '../utils/formatters.js'
+import { monthlyAmount, todayLocale } from '../utils/formatters.js'
 
 const uid = () => crypto.randomUUID()
 
@@ -214,4 +214,138 @@ export async function saveRecurringTemplate(tpl) {
 
 export async function deleteRecurringTemplate(id) {
   await (await getDB()).delete('recurring_templates', id)
+}
+
+// ── month locks (budget snapshots) ───────────────────────────────────────────────
+// Locking a month freezes its budget side: every active income and fixed cost, already
+// amortized to one month, plus that month's override, copied as they are right now.
+// A locked month reads its budget from the snapshot, so later edits to incomes, fixed
+// costs or overrides only reach unlocked months. Expenses stay live. Snapshot rows are
+// self-contained copies (names, category name/icon) so deleting a source keeps history.
+const LOCK_STORES = ['incomes', 'recurring_templates', 'monthly_overrides', 'categories', 'expenses', 'month_locks']
+
+function nextMonth(year, month) {
+  return month === 12 ? [year + 1, 1] : [year, month + 1]
+}
+
+// Pure: build the snapshot row for one month from the live rows. Totals sum the
+// per-entry rounded monthly cents, exactly like useBudget's live path.
+function buildSnapshot(year, month, { incomes, templates, overrides, categories }) {
+  const catById = Object.fromEntries(categories.map((c) => [c.id, c]))
+  const ov = overrides.find((o) => o.year === year && o.month === month)
+  const incomeRows = incomes
+    .filter((i) => i.active)
+    .sort(byOrder)
+    .map((i) => ({
+      sourceId: i.id,
+      name: i.name,
+      amount: i.amount,
+      intervalMonths: i.intervalMonths,
+      monthlyAmount: monthlyAmount(i.amount, i.intervalMonths),
+    }))
+  const fixedRows = templates
+    .filter((tp) => tp.active)
+    .sort(byOrder)
+    .map((tp) => {
+      const cat = catById[tp.categoryId]
+      return {
+        sourceId: tp.id,
+        note: tp.note,
+        categoryId: tp.categoryId,
+        categoryName: cat?.name ?? '',
+        categoryIcon: cat?.icon ?? '📦',
+        categoryColor: cat?.color ?? '#64748b',
+        amount: tp.amount,
+        intervalMonths: tp.intervalMonths,
+        monthlyAmount: monthlyAmount(tp.amount, tp.intervalMonths),
+      }
+    })
+  const monthlyIncome = incomeRows.reduce((s, r) => s + r.monthlyAmount, 0)
+  const monthlyFixed = fixedRows.reduce((s, r) => s + r.monthlyAmount, 0)
+  const derivedBudget = monthlyIncome - monthlyFixed
+  const override = ov ? ov.limit : null
+  return {
+    id: monthPrefix(year, month),
+    year,
+    month,
+    lockedOn: todayLocale(), // local calendar day, for display
+    lockedAt: new Date().toISOString(), // instant, for ordering only
+    incomes: incomeRows,
+    fixed: fixedRows,
+    override,
+    monthlyIncome,
+    monthlyFixed,
+    derivedBudget,
+    monthlyBudget: override ?? derivedBudget,
+  }
+}
+
+export async function getLock(year, month) {
+  return (await (await getDB()).get('month_locks', monthPrefix(year, month))) ?? null
+}
+
+export async function getAllLocks() {
+  return (await getDB()).getAll('month_locks')
+}
+
+// Months a lock would newly cover, oldest first, as [year, month] pairs: just the target,
+// or with `andBefore` every month from the first one holding an expense or override up to
+// the target. Already-locked months are left out (never overwritten).
+function monthsToLock(year, month, andBefore, { expenses, overrides, lockedKeys }) {
+  const target = monthPrefix(year, month)
+  let start = target
+  if (andBefore) {
+    for (const k of [
+      ...expenses.map((e) => String(e.date).slice(0, 7)),
+      ...overrides.map((o) => monthPrefix(o.year, o.month)),
+    ]) {
+      if (/^\d{4}-\d{2}$/.test(k) && k < start) start = k
+    }
+  }
+  const locked = new Set(lockedKeys)
+  const out = []
+  let [y, m] = [Number(start.slice(0, 4)), Number(start.slice(5, 7))]
+  while (monthPrefix(y, m) <= target) {
+    if (!locked.has(monthPrefix(y, m))) out.push([y, m])
+    ;[y, m] = nextMonth(y, m)
+  }
+  return out
+}
+
+// What "lock this month and every earlier one" would do, for the confirm sheet:
+// { from: [year, month] | null, count }.
+export async function previewLockThrough(year, month) {
+  const db = await getDB()
+  const [expenses, overrides, lockedKeys] = await Promise.all([
+    db.getAll('expenses'),
+    db.getAll('monthly_overrides'),
+    db.getAllKeys('month_locks'),
+  ])
+  const months = monthsToLock(year, month, true, { expenses, overrides, lockedKeys })
+  return { from: months[0] ?? null, count: months.length }
+}
+
+// Lock year+month; with `andBefore`, also every earlier month (see monthsToLock).
+// One transaction. Returns how many months were newly locked.
+export async function lockMonths(year, month, { andBefore = false } = {}) {
+  const db = await getDB()
+  const tx = db.transaction(LOCK_STORES, 'readwrite')
+  const [incomes, templates, overrides, categories, expenses, lockedKeys] = await Promise.all([
+    tx.objectStore('incomes').getAll(),
+    tx.objectStore('recurring_templates').getAll(),
+    tx.objectStore('monthly_overrides').getAll(),
+    tx.objectStore('categories').getAll(),
+    tx.objectStore('expenses').getAll(),
+    tx.objectStore('month_locks').getAllKeys(),
+  ])
+  const months = monthsToLock(year, month, andBefore, { expenses, overrides, lockedKeys })
+  const live = { incomes, templates, overrides, categories }
+  const store = tx.objectStore('month_locks')
+  for (const [y, m] of months) store.put(buildSnapshot(y, m, live))
+  await tx.done
+  return months.length
+}
+
+export async function unlockMonth(year, month) {
+  await (await getDB()).delete('month_locks', monthPrefix(year, month))
 }

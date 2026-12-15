@@ -1,7 +1,7 @@
 import { openDB } from 'idb'
 
 export const DB_NAME = 'budget-app'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 // Sentinel id for the non-deletable fallback category. Deleting any other category
 // reassigns its expenses here (see queries.deleteCategory).
@@ -14,7 +14,12 @@ export const STORES = [
   'categories',
   'expenses',
   'recurring_templates',
+  'month_locks',
 ]
+
+// Stores added after backup format v1 shipped: older backups may lack them, so import
+// treats them as optional (missing → empty) instead of rejecting the file.
+export const OPTIONAL_STORES = ['month_locks']
 
 // Seeded on first run only (store creation). Fixed slug ids so they're stable across
 // reinstalls and recognizable in code; user-added categories get a uuid.
@@ -34,7 +39,7 @@ let dbPromise
 export function getDB() {
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
-      upgrade(db, _oldVersion, _newVersion, tx) {
+      upgrade(db, oldVersion, _newVersion, tx) {
         if (!db.objectStoreNames.contains('incomes')) {
           db.createObjectStore('incomes', { keyPath: 'id' })
         }
@@ -56,9 +61,15 @@ export function getDB() {
         if (!db.objectStoreNames.contains('recurring_templates')) {
           db.createObjectStore('recurring_templates', { keyPath: 'id' })
         }
-        // Default settings (key-value). Namespaced: pref.* user prefs, meta.* housekeeping.
-        const settings = tx.objectStore('settings')
-        settings.put({ key: 'pref.currency', value: 'EUR' })
+        // v2: per-month budget snapshots, keyed by 'YYYY-MM' (one lock per month).
+        if (!db.objectStoreNames.contains('month_locks')) {
+          db.createObjectStore('month_locks', { keyPath: 'id' })
+        }
+        // Default settings (key-value), fresh install only — an upgrade must not reset
+        // the user's choice. Namespaced: pref.* user prefs, meta.* housekeeping.
+        if (oldVersion < 1) {
+          tx.objectStore('settings').put({ key: 'pref.currency', value: 'EUR' })
+        }
       },
     })
   }

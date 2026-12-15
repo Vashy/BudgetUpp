@@ -14,7 +14,8 @@ React 18 + Vite, vite-plugin-pwa (`generateSW` + `autoUpdate`), Tailwind CSS, `i
 - `npm run dev` — dev server
 - `npm run build` — production build (emits `dist/sw.js` + `dist/manifest.webmanifest`)
 - `npm run preview` — serve the build (use this for PWA install / offline testing, not `dev`)
-- `node scripts/smoke-db.mjs` — headless data-layer check (queries + backup round-trip + recurrence catch-up) via `fake-indexeddb`
+- `node scripts/smoke-db.mjs` — headless data-layer check (queries + backup round-trip + month locks + v1→v2 upgrade) via `fake-indexeddb`
+- `node scripts/gen-test-backup.mjs [out.json]` — writes an importable sample backup (default `test-backup.json`, gitignored): 4 months of data relative to today, oldest 2 locked before a rent increase
 
 The smoke script substitutes for click-testing the data layer (no browser available in CI). No UI test runner yet — confirm before adding one.
 
@@ -22,7 +23,7 @@ The smoke script substitutes for click-testing the data layer (no browser availa
 
 Bottom-tab PWA, three screens via state-based tab nav (no router). Shared app glue — a data-version `reload()` trigger that hooks depend on to refetch after mutations, a toast, and the global expense add/edit modal — lives in `src/state/app.jsx` (`useApp`). Layout: `components/` (+ `components/settings/`), `db/`, `hooks/`, `i18n/`, `state/`, `utils/`. Data hooks (`useBudget`, `useCategories`, `useMonthExpenses`, …) re-query whenever `dataVersion` bumps.
 
-**Data layer (`src/db/`)** — IndexedDB `budget-app`, all CRUD funnels through `queries.js`; store setup in `db.js`; backup logic isolated in `backup.js`. Stores: `incomes`, `settings` (key-value), `monthly_overrides`, `categories` (emoji-prepopulated), `expenses`, `recurring_templates`. Settings keys are namespaced: `pref.*` = user preferences (`pref.currency`), `meta.*` = app housekeeping (`meta.lastExportDate`, `meta.reminderSnoozedUntil`).
+**Data layer (`src/db/`)** — IndexedDB `budget-app`, all CRUD funnels through `queries.js`; store setup in `db.js`; backup logic isolated in `backup.js`. Stores: `incomes`, `settings` (key-value), `monthly_overrides`, `categories` (emoji-prepopulated), `expenses`, `recurring_templates`, `month_locks` (DB v2, keyed `YYYY-MM`). Schema bumps go in `db.js` `upgrade()`: guard fresh-install-only writes with `oldVersion < 1`, and list stores added after backup v1 in `OPTIONAL_STORES` so older backups still import. Settings keys are namespaced: `pref.*` = user preferences (`pref.currency`), `meta.*` = app housekeeping (`meta.lastExportDate`, `meta.reminderSnoozedUntil`).
 
 **Core budget math** — cashflow model; central value `remaining`, recomputed live in `hooks/useBudget.js` (all cents):
 ```
@@ -31,16 +32,17 @@ monthlyFixed  = Σ active recurring amount / intervalMonths
 monthlyBudget = override(year, month) ?? (monthlyIncome − monthlyFixed)
 remaining     = monthlyBudget − Σ (variable) expenses this month
 ```
-Budget is **auto-derived** from income minus fixed costs; a per-month override is an optional manual **cap** on top. No `annualLimit`.
+Budget is **auto-derived** from income minus fixed costs; a per-month override is an optional manual **cap** on top. No `annualLimit`. A **locked** month skips this and reads income/fixed/budget from its `month_locks` snapshot; `remaining` still subtracts live expenses.
 
 ### Invariants that span files
 - **Money is integer cents everywhere.** `amount`, `limit` (override) stored as integers (€12,34 → `1234`). Convert euro↔cents only at input/display in `utils/formatters.js`. Never sum floats.
 - **IDs are `crypto.randomUUID()` strings** (explicit keyPath, not `autoIncrement`) so backup round-trips and `categoryId` refs stay stable across import. (Seeded categories use fixed slug ids; `altro` is the sentinel.)
-- **Budget is auto-derived, not stored.** `monthlyBudget = (Σ active income − Σ active fixed)` amortized, optionally overridden per month (`monthly_overrides` = the manual cap). Income **funds** the budget; fixed costs **reduce** it. Empty-state when nothing is configured (no income/fixed/override).
+- **Budget is auto-derived, not stored** — except for locked months. `monthlyBudget = (Σ active income − Σ active fixed)` amortized, optionally overridden per month (`monthly_overrides` = the manual cap). Income **funds** the budget; fixed costs **reduce** it. Empty-state when nothing is configured (no income/fixed/override).
+- **Month lock = frozen snapshot** (`lockMonths` / `unlockMonth` in `queries.js`). Manual only (🔒 next to the Dashboard month title): "this month" or "this month and every earlier one" (back to the first month with an expense or override; the sheet previews the start month and count before locking). Bulk locking past months copies the **current** entries, since there is no history. The snapshot row is self-contained: every active income and fixed cost with name/note, category name/icon/color, original amount, `intervalMonths`, `monthlyAmount`, plus the month's override and stored totals. Editing or deleting sources, or changing a locked month's override, never changes it. Already-locked months are skipped, never overwritten. Expenses in a locked month stay editable. Unlocking asks for confirmation, deletes the snapshot, and the month goes back to live math. The Settings cap grid shows locked months read-only.
 - **Cadence is in months** — `intervalMonths` on both `incomes` and `recurring_templates`; supported `1/2/3/6/12/24` in `src/constants.js` (`CADENCES`), extensible. Monthly contribution = `amount / intervalMonths` (`monthlyAmount()`) — amortized/smoothed (annual bill → 1/12 each month). **Recurring expenses are fixed costs that feed the budget; they are NOT materialized into the expense list** (no `recurringId`, no cursor, no due banner). The `expenses` store holds only ad-hoc/variable spending.
 - **Category delete reassigns** referencing expenses to `📦 Altro`; "Altro" is the non-deletable fallback sink.
 - **Backup reminder** is driven by two `settings` keys: `meta.lastExportDate` and `meta.reminderSnoozedUntil` (both `YYYY-MM-DD`). Show banner when `daysSinceExport > 3 && !isSnoozed`. Manual export updates `meta.lastExportDate`; never auto-export silently.
-- **Backup import is destructive** — but **validate first** (`version === 1`, every store is an array) BEFORE touching the DB, then clear+reinsert all stores in a **single idb transaction** so a mid-insert failure rolls back instead of leaving data wiped. Confirm before running. Export JSON has `version: 1` envelope with every store as a top-level array.
+- **Backup import is destructive** — but **validate first** (`version === 1`, every store is an array; `OPTIONAL_STORES` may be absent) BEFORE touching the DB, then clear+reinsert all stores in a **single idb transaction** so a mid-insert failure rolls back instead of leaving data wiped. Confirm before running. Export JSON has `version: 1` envelope with every store as a top-level array.
 - **Calendar dates use local time, never `toISOString().slice(0,10)`** (UTC → off-by-one near midnight in UTC+1/+2). Use `todayLocale()` in `utils/formatters.js`. Applies to backup reminder and `date = today`.
 - **Clone expense** copies amount/category/note with `date = today`. Reachable from list swipe-right, detail modal, and form "Salva e clona".
 - **i18n**: all UI strings go through `useT()` → `t('namespace.key')`, sourced from `src/i18n/locales/it.json` (lightweight custom context, zero deps). Adding a language = drop `en.json`. Category names are user data, NOT catalog keys. Number/date/currency formatting stays in `utils/formatters.js`.

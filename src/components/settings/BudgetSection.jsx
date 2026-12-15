@@ -3,6 +3,7 @@ import { useT } from '../../i18n/index.jsx'
 import { useApp } from '../../state/app.jsx'
 import {
   clearOverride,
+  getAllLocks,
   getAllOverrides,
   getIncomes,
   getRecurringTemplates,
@@ -15,22 +16,25 @@ const MONTHS_SHORT = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'S
 const toEuro = (cents) => (cents / 100).toFixed(2).replace('.', ',')
 
 // Budget is auto-derived (monthly income − monthly fixed expenses). A per-month
-// override acts as a manual cap on top of it.
+// override acts as a manual cap on top of it. Locked months show their frozen value
+// read-only (unlock from the Dashboard to change them).
 export default function BudgetSection() {
   const t = useT()
   const { dataVersion, reload } = useApp()
   const year = new Date().getFullYear()
   const [derived, setDerived] = useState(0)
   const [overrides, setOverrides] = useState({}) // month -> cents
+  const [locks, setLocks] = useState({}) // month -> snapshot row
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const [incomes, templates, ovs] = await Promise.all([
+      const [incomes, templates, ovs, lks] = await Promise.all([
         getIncomes(),
         getRecurringTemplates(),
         getAllOverrides(),
+        getAllLocks(),
       ])
       if (cancelled) return
       const inc = incomes.filter((i) => i.active).reduce((s, i) => s + monthlyAmount(i.amount, i.intervalMonths), 0)
@@ -41,6 +45,7 @@ export default function BudgetSection() {
         m[o.month] = o.limit
       })
       setOverrides(m)
+      setLocks(Object.fromEntries(lks.filter((l) => l.year === year).map((l) => [l.month, l])))
     })()
     return () => {
       cancelled = true
@@ -69,6 +74,18 @@ export default function BudgetSection() {
           <div className="grid grid-cols-2 gap-2">
             {MONTHS_SHORT.map((label, i) => {
               const month = i + 1
+              const lk = locks[month]
+              if (lk) {
+                return (
+                  <div key={month} className="flex items-center gap-2 bg-slate-800/20 rounded-xl px-2 py-1.5">
+                    <span className="text-xs text-slate-500 w-8 shrink-0">{label}</span>
+                    <span className={`flex-1 text-sm min-w-0 truncate ${lk.override != null ? 'text-slate-300' : 'text-slate-500'}`}>
+                      {toEuro(lk.monthlyBudget)}
+                    </span>
+                    <span className="text-xs">🔒</span>
+                  </div>
+                )
+              }
               const val = overrides[month] != null ? toEuro(overrides[month]) : ''
               return (
                 <label key={`${month}-${overrides[month] ?? ''}`} className="flex items-center gap-2 bg-slate-800/40 rounded-xl px-2 py-1.5">
@@ -88,6 +105,7 @@ export default function BudgetSection() {
             })}
           </div>
           <p className="text-xs text-slate-500">{t('settings.overrideHint')}</p>
+          {Object.keys(locks).length > 0 && <p className="text-xs text-slate-500">{t('lock.lockedMonthHint')}</p>}
         </>
       )}
     </Section>
