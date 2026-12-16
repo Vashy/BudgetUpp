@@ -4,6 +4,7 @@ import BottomNav from './components/BottomNav.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import ExpenseList from './components/ExpenseList.jsx'
 import ExpenseForm from './components/ExpenseForm.jsx'
+import Stats from './components/Stats.jsx'
 import Settings from './components/Settings.jsx'
 import Toast from './components/Toast.jsx'
 import ConfirmDialog from './components/ConfirmDialog.jsx'
@@ -19,6 +20,7 @@ function Shell() {
       <main className="flex-1 pb-24">
         {tab === 'dashboard' && <Dashboard onNavigate={setTab} />}
         {tab === 'expenses' && <ExpenseList />}
+        {tab === 'stats' && <Stats />}
         {tab === 'settings' && <Settings />}
       </main>
 

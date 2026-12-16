@@ -21,6 +21,9 @@ per-month **override** can cap any month manually.
 An expense can be marked **fuori budget** (`ignored`): it stays in the list but is not subtracted from
 `remaining`. Meant for big one-off purchases paid with spare money.
 
+The **Statistiche** tab shows spending by category for a month or a calendar year, recurring costs included
+at their monthly share.
+
 ## Development
 
 ```bash

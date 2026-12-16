@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MONTHS } from '../constants.js'
 import { useT } from '../i18n/index.jsx'
 import { useApp } from '../state/app.jsx'
 import { useCategories } from '../hooks/useCategories.js'
@@ -7,11 +8,6 @@ import { deleteExpense } from '../db/queries.js'
 import { formatDate, formatEuro } from '../utils/formatters.js'
 import SwipeRow from './SwipeRow.jsx'
 import ExpenseDetail from './ExpenseDetail.jsx'
-
-const MONTHS = [
-  'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
-  'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre',
-]
 
 export default function ExpenseList() {
   const t = useT()

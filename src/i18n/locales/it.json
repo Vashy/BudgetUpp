@@ -15,6 +15,7 @@
   "nav": {
     "dashboard": "Home",
     "expenses": "Spese",
+    "stats": "Statistiche",
     "settings": "Impostazioni"
   },
   "recurrence": {
@@ -68,6 +69,19 @@
     "detail": "Dettaglio spesa",
     "deleteConfirm": "Eliminare questa spesa?"
   },
+  "stats": {
+    "month": "Mese",
+    "year": "Anno",
+    "total": "Totale speso",
+    "variable": "Variabili",
+    "recurring": "Ricorrenti",
+    "ofWhichRecurring": "di cui {amount} ricorrenti",
+    "recurringRange": "Spese ricorrenti conteggiate da {from} a {to}",
+    "recurringMonth": "Spese ricorrenti conteggiate solo per {month}",
+    "includeIgnored": "Includi spese fuori budget",
+    "chartLabel": "Spese per categoria, {period}",
+    "empty": "Nessuna spesa in questo periodo"
+  },
   "form": {
     "addTitle": "Nuova spesa",
     "editTitle": "Modifica spesa",
@@ -110,7 +124,7 @@
     "recurringDetail": "Spesa ricorrente",
     "recurrenceLabel": "Ricorrenza",
     "cannotDeleteAltro": "La categoria \"Altro\" non può essere eliminata",
-    "deleteCategoryConfirm": "Le spese di questa categoria passeranno a \"Altro\". Continuare?",
+    "deleteCategoryConfirm": "Le spese di questa categoria, comprese le ricorrenti, passeranno a \"Altro\". Continuare?",
     "version": "Versione {build}"
   },
   "backup": {

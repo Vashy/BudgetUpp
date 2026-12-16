@@ -4,7 +4,7 @@ export const DB_NAME = 'budget-app'
 const DB_VERSION = 2
 
 // Sentinel id for the non-deletable fallback category. Deleting any other category
-// reassigns its expenses here (see queries.deleteCategory).
+// reassigns its expenses and recurring costs here (see queries.deleteCategory).
 export const ALTRO_ID = 'altro'
 
 export const STORES = [

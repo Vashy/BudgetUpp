@@ -179,11 +179,19 @@ actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `
 - Month total at the bottom (ignored expenses excluded, their sum on a separate line when > 0)
 - Ignored expenses carry a "Fuori budget" label and a dimmed amount
 
-### 3. Settings `/settings`
+### 3. Stats `/stats`
+
+- Month / year switch with `< >` arrows (default current month; year = calendar year)
+- Donut of spending by category, largest slice first; total in the center. Tapping a slice or its row highlights it and shows its amount and share in the center
+- Variable and recurring subtotals, then a list of categories with amount, share and recurring part
+- Recurring costs count at their amortized monthly amount, from the snapshot in locked months. In year view they count from the first month with data through the current month
+- "Fuori budget" expenses are excluded; a toggle includes them (shown only when the period has some)
+
+### 4. Settings `/settings`
 
 - **Incomes**: list + add. Each: name, amount, **cadence** (`intervalMonths`), active toggle, edit, delete. The row shows its ≈ monthly equivalent. Active incomes fund the budget.
 - **Budget**: read-only **derived budget** ("Budget mensile (calcolato)" = monthly income − monthly fixed). Below, a "Personalizza mesi" accordion: 12-month grid where each month can be overridden with a manual cap; blank = use the derived value.
-- **Categories**: list with color+emoji, full CRUD. **Delete** reassigns referencing expenses to **📦 Altro**; "Altro" is the non-deletable fallback sink (recreate if missing).
+- **Categories**: list with color+emoji, full CRUD. **Delete** reassigns referencing expenses and recurring costs to **📦 Altro**; "Altro" is the non-deletable fallback sink (recreate if missing).
 - **Recurring expenses** (fixed costs): template list, active toggle, full CRUD. Each has amount, category, note, and a **cadence selector** (`intervalMonths`, see Recurrence model); the row shows its ≈ monthly equivalent. These feed the budget — they are **not** added to the expense list.
 - **Backup & restore** (dedicated section below).
 
@@ -298,7 +306,7 @@ src/i18n/
 ### `it.json` (shape example)
 ```json
 {
-  "nav": { "dashboard": "Home", "expenses": "Spese", "settings": "Impostazioni" },
+  "nav": { "dashboard": "Home", "expenses": "Spese", "stats": "Statistiche", "settings": "Impostazioni" },
   "recurrence": { "1": "Mensile", "2": "Ogni 2 mesi", "3": "Trimestrale", "6": "Semestrale", "12": "Annuale", "24": "Ogni 2 anni" },
   "dashboard": {
     "spentOf": "spesi {spent} su {limit}",
@@ -368,6 +376,8 @@ src/
     ExpenseForm.jsx        # add/edit expense
     ExpenseList.jsx
     ExpenseDetail.jsx      # detail modal
+    Stats.jsx              # spending by category, month / year
+    CategoryDonut.jsx      # SVG donut used by Stats
     Settings.jsx
     BackupRestore.jsx      # JSON export/import
     RecurringBanner.jsx
@@ -379,6 +389,7 @@ src/
   hooks/
     useBudget.js           # computes remaining, monthlyBudget, etc.
     useExpenses.js
+    useCategorySpending.js
     useSettings.js
   i18n/
     index.jsx              # I18nProvider, useT(), setLocale

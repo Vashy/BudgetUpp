@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MONTHS } from '../constants.js'
 import { useT } from '../i18n/index.jsx'
 import { useApp } from '../state/app.jsx'
 import { useBudget } from '../hooks/useBudget.js'
@@ -9,11 +10,6 @@ import { deleteExpense, lockMonths, previewLockThrough, unlockMonth } from '../d
 import { formatDate, formatEuro } from '../utils/formatters.js'
 import ExpenseDetail from './ExpenseDetail.jsx'
 import Modal from './Modal.jsx'
-
-const MONTHS = [
-  'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
-  'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre',
-]
 
 // Color of `remaining` by how much of the budget is left.
 function colorFor(ratio) {

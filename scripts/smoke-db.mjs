@@ -24,6 +24,8 @@ import {
   lockMonths,
   previewLockThrough,
   unlockMonth,
+  saveCategory,
+  getCategorySpending,
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
@@ -188,6 +190,39 @@ await importAll(oldFormat)
 check('importing an old backup leaves no locks', (await getAllLocks()).length === 0)
 await importAll(lockDump)
 check('importing a backup restores locks', (await getAllLocks()).length === 3)
+
+// ── spending by category (state: 3 locked months, current month unlocked) ──
+const sumRows = (s, k = 'amount') => s.rows.reduce((n, r) => n + r[k], 0)
+const liveFixedNow = (await getRecurringTemplates()).filter((r) => r.active).reduce((s, r) => s + monthlyAmount(r.amount, r.intervalMonths), 0)
+const curSplit = sumExpenses(await getExpensesForMonth(y, m))
+const cur = await getCategorySpending(y, m)
+check('unlocked month = live fixed + counted expenses', cur.total === liveFixedNow + curSplit.counted && cur.fixedTotal === liveFixedNow)
+check('category rows add up to the total', sumRows(cur) === cur.total && sumRows(cur, 'fixed') === cur.fixedTotal)
+check('shares add up to 1, largest first', Math.abs(sumRows(cur, 'share') - 1) < 1e-9 && cur.rows.every((r, i, a) => !i || a[i - 1].amount >= r.amount))
+const curAll = await getCategorySpending(y, m, { includeIgnored: true })
+check('includeIgnored adds exactly the ignored expenses', curSplit.ignored === 150000 && curAll.total === cur.total + 150000 && cur.ignoredTotal === 150000)
+const prev = await getCategorySpending(py, pm)
+check('locked month uses its snapshot (rent still 800)', prev.fixedTotal === 90000 && prev.total === 90000 + sumExpenses(await getExpensesForMonth(py, pm)).counted)
+
+const yearStats = await getCategorySpending(y)
+let monthsSum = 0
+for (const mm of yearStats.fixedMonths) monthsSum += (await getCategorySpending(y, mm)).total
+check('year = sum of its months', yearStats.total === monthsSum)
+check('year covers first data month (or January) to now', yearStats.fixedMonths[0] === (oy === y ? om : 1) && yearStats.fixedMonths.at(-1) === m)
+const nextYear = await getCategorySpending(y + 1)
+check('a future year has no recurring costs', nextYear.total === 0 && nextYear.rows.length === 0)
+
+const pets = await saveCategory({ name: 'Animali', icon: '🐶', color: '#eab308' })
+const vet = await saveRecurringTemplate({ amount: 24000, categoryId: pets.id, note: 'Assicurazione cane', intervalMonths: 12 })
+await lockMonths(y, m)
+await deleteCategory(pets.id)
+check('deleted category: recurring cost reassigned to Altro', (await getRecurringTemplates()).find((r) => r.id === vet.id).categoryId === 'altro')
+check('deleted category: snapshot unchanged', (await getLock(y, m)).fixed.some((r) => r.categoryId === pets.id && r.categoryName === 'Animali'))
+check('locked month still shows the deleted category', (await getCategorySpending(y, m)).rows.some((r) => r.name === 'Animali' && r.amount === 2000))
+await unlockMonth(y, m)
+await saveRecurringTemplate({ ...vet, categoryId: 'gone' }) // orphan left by older versions
+const orphan = await getCategorySpending(y, m)
+check('orphaned recurring cost counts as Altro', orphan.total === cur.total + 2000 && orphan.rows.find((r) => r.id === 'altro')?.fixed === liveFixedNow + 2000)
 
 // ── reset ──
 await resetData()

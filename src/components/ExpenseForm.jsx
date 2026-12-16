@@ -6,6 +6,7 @@ import { useT } from '../i18n/index.jsx'
 import { eurosToCents, todayLocale, timeLocale, composeTimestamp } from '../utils/formatters.js'
 import AmountInput from './AmountInput.jsx'
 import Modal from './Modal.jsx'
+import ToggleRow from './ToggleRow.jsx'
 
 // Add / edit / clone an expense. prefill.id present ⇒ editing; otherwise a new row.
 export default function ExpenseForm({ prefill = {} }) {
@@ -124,21 +125,7 @@ export default function ExpenseForm({ prefill = {} }) {
           />
         </label>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={ignored}
-          onClick={() => setIgnored((v) => !v)}
-          className="flex items-center justify-between gap-3 bg-slate-900 rounded-xl px-3 py-3 text-left"
-        >
-          <span className="min-w-0">
-            <span className="block text-sm">{t('form.ignored')}</span>
-            <span className="block text-xs text-slate-500">{t('form.ignoredHint')}</span>
-          </span>
-          <span className={`w-10 h-6 rounded-full relative transition shrink-0 ${ignored ? 'bg-emerald-600' : 'bg-slate-600'}`}>
-            <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${ignored ? 'left-[18px]' : 'left-0.5'}`} />
-          </span>
-        </button>
+        <ToggleRow label={t('form.ignored')} hint={t('form.ignoredHint')} checked={ignored} onChange={setIgnored} />
 
         {error && <p className="text-rose-400 text-sm">{error}</p>}
 

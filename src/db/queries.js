@@ -1,5 +1,5 @@
 import { getDB, ALTRO_ID } from './db.js'
-import { monthlyAmount, todayLocale } from '../utils/formatters.js'
+import { monthlyAmount, sumExpenses, todayLocale } from '../utils/formatters.js'
 
 const uid = () => crypto.randomUUID()
 
@@ -97,17 +97,16 @@ export async function saveCategory(cat) {
   return row
 }
 
-// Delete a category and reassign its expenses to Altro, atomically. Altro is non-deletable.
+// Delete a category and reassign its expenses and recurring costs to Altro, atomically.
+// Altro is non-deletable. Month locks keep their frozen copy of the category.
 export async function deleteCategory(id) {
   if (id === ALTRO_ID) throw new Error('La categoria "Altro" non può essere eliminata')
   const db = await getDB()
-  const tx = db.transaction(['categories', 'expenses'], 'readwrite')
-  const expenses = tx.objectStore('expenses')
-  const all = await expenses.getAll()
-  for (const e of all) {
-    if (e.categoryId === id) {
-      e.categoryId = ALTRO_ID
-      await expenses.put(e)
+  const tx = db.transaction(['categories', 'expenses', 'recurring_templates'], 'readwrite')
+  for (const name of ['expenses', 'recurring_templates']) {
+    const store = tx.objectStore(name)
+    for (const row of await store.getAll()) {
+      if (row.categoryId === id) await store.put({ ...row, categoryId: ALTRO_ID })
     }
   }
   await tx.objectStore('categories').delete(id)
@@ -289,20 +288,25 @@ export async function getAllLocks() {
   return (await getDB()).getAll('month_locks')
 }
 
+// First month ('YYYY-MM') holding an expense or override, or `fallback` if none is earlier.
+// Malformed dates are skipped so they can't widen the range.
+function firstDataMonth(fallback, { expenses, overrides }) {
+  let first = fallback
+  for (const k of [
+    ...expenses.map((e) => String(e.date).slice(0, 7)),
+    ...overrides.map((o) => monthPrefix(o.year, o.month)),
+  ]) {
+    if (/^\d{4}-\d{2}$/.test(k) && k < first) first = k
+  }
+  return first
+}
+
 // Months a lock would newly cover, oldest first, as [year, month] pairs: just the target,
 // or with `andBefore` every month from the first one holding an expense or override up to
 // the target. Already-locked months are left out (never overwritten).
 function monthsToLock(year, month, andBefore, { expenses, overrides, lockedKeys }) {
   const target = monthPrefix(year, month)
-  let start = target
-  if (andBefore) {
-    for (const k of [
-      ...expenses.map((e) => String(e.date).slice(0, 7)),
-      ...overrides.map((o) => monthPrefix(o.year, o.month)),
-    ]) {
-      if (/^\d{4}-\d{2}$/.test(k) && k < start) start = k
-    }
-  }
+  const start = andBefore ? firstDataMonth(target, { expenses, overrides }) : target
   const locked = new Set(lockedKeys)
   const out = []
   let [y, m] = [Number(start.slice(0, 4)), Number(start.slice(5, 7))]
@@ -349,4 +353,84 @@ export async function lockMonths(year, month, { andBefore = false } = {}) {
 
 export async function unlockMonth(year, month) {
   await (await getDB()).delete('month_locks', monthPrefix(year, month))
+}
+
+// ── spending by category ─────────────────────────────────────────────────────────
+// Pure: total cents per category, from expenses plus the recurring costs of each month in
+// `fixedMonths` ([year, month] pairs). Recurring costs use their per-month amortized
+// cents, read from the snapshot when that month is locked, so totals match the budget.
+// A category that no longer exists falls back to the snapshot's copy, then to Altro.
+function groupByCategory({ expenses, fixedMonths, templates, locks, categories }) {
+  const live = Object.fromEntries(categories.map((c) => [c.id, c]))
+  const altro = live[ALTRO_ID] ?? { id: ALTRO_ID, name: 'Altro', icon: '📦', color: '#64748b' }
+  const lockById = Object.fromEntries(locks.map((l) => [l.id, l]))
+  const rows = new Map()
+  function add(cat, amount, isFixed) {
+    if (!rows.has(cat.id)) {
+      rows.set(cat.id, { id: cat.id, name: cat.name, icon: cat.icon, color: cat.color, amount: 0, fixed: 0 })
+    }
+    const row = rows.get(cat.id)
+    row.amount += amount
+    if (isFixed) row.fixed += amount
+  }
+
+  for (const e of expenses) add(live[e.categoryId] ?? altro, e.amount, false)
+  const active = templates.filter((tp) => tp.active)
+  for (const [y, m] of fixedMonths) {
+    const lock = lockById[monthPrefix(y, m)]
+    if (lock) {
+      for (const r of lock.fixed) {
+        const frozen = r.categoryName
+          ? { id: r.categoryId, name: r.categoryName, icon: r.categoryIcon, color: r.categoryColor }
+          : altro
+        add(live[r.categoryId] ?? frozen, r.monthlyAmount, true)
+      }
+    } else {
+      for (const tp of active) add(live[tp.categoryId] ?? altro, monthlyAmount(tp.amount, tp.intervalMonths), true)
+    }
+  }
+
+  const list = [...rows.values()].filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
+  const total = list.reduce((s, r) => s + r.amount, 0)
+  return {
+    total,
+    fixedTotal: list.reduce((s, r) => s + r.fixed, 0),
+    rows: list.map((r) => ({ ...r, share: r.amount / total })),
+  }
+}
+
+// Spending by category for one month, or for a calendar year when `month` is null.
+// A month always includes its recurring costs, like the Dashboard. A year includes them
+// from the first month with data (or any locked month) up to the current month, so months
+// before the app was in use, or still to come, don't add costs. Expenses marked `ignored`
+// are left out unless `includeIgnored`; `ignoredTotal` reports them either way.
+export async function getCategorySpending(year, month = null, { includeIgnored = false } = {}) {
+  const db = await getDB()
+  const [all, templates, overrides, categories, locks] = await Promise.all(
+    ['expenses', 'recurring_templates', 'monthly_overrides', 'categories', 'month_locks'].map((s) => db.getAll(s)),
+  )
+  const period = month == null ? `${year}-` : monthPrefix(year, month)
+  const inPeriod = all.filter((e) => String(e.date).startsWith(period))
+
+  let months = [month]
+  if (month == null) {
+    const current = todayLocale().slice(0, 7)
+    const first = firstDataMonth(current, { expenses: all, overrides })
+    const locked = new Set(locks.map((l) => l.id))
+    months = Array.from({ length: 12 }, (_, i) => i + 1).filter((m) => {
+      const k = monthPrefix(year, m)
+      return k <= current && (k >= first || locked.has(k))
+    })
+  }
+  return {
+    ...groupByCategory({
+      expenses: includeIgnored ? inPeriod : inPeriod.filter((e) => !e.ignored),
+      fixedMonths: months.map((m) => [year, m]),
+      templates,
+      locks,
+      categories,
+    }),
+    fixedMonths: months, // month numbers whose recurring costs are counted
+    ignoredTotal: sumExpenses(inPeriod).ignored,
+  }
 }

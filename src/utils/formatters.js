@@ -34,6 +34,13 @@ export function eurosToCents(input) {
   return Number.isFinite(n) ? Math.round(n * 100) : 0
 }
 
+const PERCENT = new Intl.NumberFormat('it-IT', { style: 'percent', maximumFractionDigits: 0 })
+
+// 0.234 -> "23%"; a non-zero share that would round to 0 shows as "<1%".
+export function formatPercent(share) {
+  return share > 0 && share < 0.01 ? `<${PERCENT.format(0.01)}` : PERCENT.format(share)
+}
+
 const DATE_SHORT = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' })
 const DATE_FULL = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
