@@ -23,7 +23,7 @@ function Shell() {
       </main>
 
       <BottomNav activeTab={tab} onChange={setTab} />
-      {expenseForm && <ExpenseForm key={JSON.stringify(expenseForm.prefill)} prefill={expenseForm.prefill} />}
+      {expenseForm && <ExpenseForm key={expenseForm.id} prefill={expenseForm.prefill} />}
       {confirmRequest && <ConfirmDialog {...confirmRequest} onSettle={settleConfirm} />}
       {toast && <Toast message={toast.message} />}
     </div>

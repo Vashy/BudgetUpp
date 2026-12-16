@@ -93,6 +93,19 @@ export function addDays(ymd, days) {
   return todayLocale(d)
 }
 
+// Split expenses into cents that count toward the budget and cents marked `ignored`
+// (tracked only, paid with spare money). Rows saved before the flag existed have no
+// `ignored` field and count.
+export function sumExpenses(expenses) {
+  let counted = 0
+  let ignored = 0
+  for (const e of expenses) {
+    if (e.ignored) ignored += e.amount
+    else counted += e.amount
+  }
+  return { counted, ignored }
+}
+
 // Monthly contribution (cents) of an amount that recurs every `intervalMonths` months.
 // e.g. €1200 annual (12) → €100/month. Exact, smooth, extensible to any N.
 export function monthlyAmount(cents, intervalMonths) {

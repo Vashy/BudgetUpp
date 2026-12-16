@@ -19,7 +19,10 @@ export default function ExpenseDetail({ expense, onClose, onEdit, onClone, onDel
           </div>
         </div>
         {expense.note && <p className="text-slate-200">{expense.note}</p>}
-        <p className="text-slate-400 text-sm">{formatDate(expense.date, 'full')}</p>
+        <p className="text-slate-400 text-sm">
+          {formatDate(expense.date, 'full')}
+          {expense.ignored && <span className="text-sky-300"> · {t('expenses.ignored')}</span>}
+        </p>
 
         <div className="flex gap-2 pt-2">
           <button onClick={onEdit} className="flex-1 rounded-xl py-3 bg-slate-700 font-medium">

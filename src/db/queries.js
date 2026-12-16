@@ -180,6 +180,7 @@ export async function saveExpense(exp) {
     categoryId: exp.categoryId || ALTRO_ID,
     note: exp.note ?? '',
     recurringId: exp.recurringId ?? null,
+    ignored: exp.ignored ?? false, // tracked, but left out of the budget (see sumExpenses)
     createdAt,
   }
   await db.put('expenses', row)

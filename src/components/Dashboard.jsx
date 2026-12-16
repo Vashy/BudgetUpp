@@ -149,6 +149,11 @@ export default function Dashboard({ onNavigate }) {
               spent: formatEuro(budget.spentThisMonth),
               limit: formatEuro(budget.monthlyBudget),
             })}
+            {budget.ignoredThisMonth > 0 && (
+              <span className="block text-xs text-slate-500">
+                {t('dashboard.ignoredSpent', { amount: formatEuro(budget.ignoredThisMonth) })}
+              </span>
+            )}
           </p>
           <div className="h-2 rounded-full bg-slate-700 overflow-hidden">
             <div className={`h-full ${c.bar} transition-all`} style={{ width: `${spentRatio * 100}%` }} />
@@ -197,9 +202,14 @@ export default function Dashboard({ onNavigate }) {
                     <span className="text-xl">{cat?.icon || '📦'}</span>
                     <span className="flex-1 min-w-0">
                       <span className="block truncate">{e.note || cat?.name || '—'}</span>
-                      <span className="block text-xs text-slate-500">{formatDate(e.date)}</span>
+                      <span className="block text-xs text-slate-500">
+                        {formatDate(e.date)}
+                        {e.ignored && <span className="text-sky-300"> · {t('expenses.ignored')}</span>}
+                      </span>
                     </span>
-                    <span className="font-semibold whitespace-nowrap">{formatEuro(e.amount)}</span>
+                    <span className={`font-semibold whitespace-nowrap ${e.ignored ? 'text-slate-500' : ''}`}>
+                      {formatEuro(e.amount)}
+                    </span>
                   </button>
                 </li>
               )

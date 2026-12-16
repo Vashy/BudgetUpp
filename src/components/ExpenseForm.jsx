@@ -24,6 +24,7 @@ export default function ExpenseForm({ prefill = {} }) {
   const editTime = prefill.createdAt ? timeLocale(new Date(prefill.createdAt)) : ''
   const [time, setTime] = useState(editTime || timeLocale())
   const [note, setNote] = useState(prefill.note || '')
+  const [ignored, setIgnored] = useState(!!prefill.ignored)
   const [error, setError] = useState('')
 
   // Default the category once the list has loaded.
@@ -48,6 +49,7 @@ export default function ExpenseForm({ prefill = {} }) {
       categoryId: categoryId || undefined,
       note: note.trim(),
       recurringId: prefill.recurringId ?? null,
+      ignored,
       createdAt,
     })
   }
@@ -60,7 +62,8 @@ export default function ExpenseForm({ prefill = {} }) {
     closeExpenseForm()
   }
 
-  // Save the current entry, then reopen the form prefilled for a fresh one (date resets to today).
+  // Save the current entry, then reopen the form prefilled for a fresh one (date resets to
+  // today, and the copy counts toward the budget even if this one is ignored).
   async function handleSaveAndClone() {
     const saved = await persist()
     if (!saved) return
@@ -120,6 +123,22 @@ export default function ExpenseForm({ prefill = {} }) {
             className={field}
           />
         </label>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={ignored}
+          onClick={() => setIgnored((v) => !v)}
+          className="flex items-center justify-between gap-3 bg-slate-900 rounded-xl px-3 py-3 text-left"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm">{t('form.ignored')}</span>
+            <span className="block text-xs text-slate-500">{t('form.ignoredHint')}</span>
+          </span>
+          <span className={`w-10 h-6 rounded-full relative transition shrink-0 ${ignored ? 'bg-emerald-600' : 'bg-slate-600'}`}>
+            <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${ignored ? 'left-[18px]' : 'left-0.5'}`} />
+          </span>
+        </button>
 
         {error && <p className="text-rose-400 text-sm">{error}</p>}
 

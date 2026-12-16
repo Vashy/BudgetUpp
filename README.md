@@ -18,6 +18,9 @@ Income and fixed/recurring costs each carry a **cadence in months** (1, 2, 3, 6,
 amortized (`amount / months`). Fixed costs only feed the budget — they are not logged as expenses. A
 per-month **override** can cap any month manually.
 
+An expense can be marked **fuori budget** (`ignored`): it stays in the list but is not subtracted from
+`remaining`. Meant for big one-off purchases paid with spare money.
+
 ## Development
 
 ```bash

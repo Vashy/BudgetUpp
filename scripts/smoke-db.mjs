@@ -27,7 +27,7 @@ import {
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
-import { eurosToCents, localTimestamp, monthlyAmount, sanitizeAmount, todayLocale } from '../src/utils/formatters.js'
+import { eurosToCents, localTimestamp, monthlyAmount, sanitizeAmount, sumExpenses, todayLocale } from '../src/utils/formatters.js'
 
 let pass = 0
 let fail = 0
@@ -108,6 +108,19 @@ check('override caps the budget at 1500', (ov != null ? ov : derived) === 150000
 // ── recurring is NOT materialized into the expense list ──
 check('no expense carries a recurringId', (await getExpenses()).every((x) => !x.recurringId))
 
+// ── ignored expenses: tracked, but left out of the budget ──
+check('expenses count by default', e.ignored === false)
+const spentBefore = sumExpenses(await getExpensesForMonth(y, m))
+const sofa = await saveExpense({ amount: 150000, categoryId: 'casa', note: 'Divano', date: today, ignored: true })
+const withSofa = await getExpensesForMonth(y, m)
+check('ignored expense stays in the month list', withSofa.some((x) => x.id === sofa.id && x.ignored === true))
+check('ignored expense does not change the counted total', sumExpenses(withSofa).counted === spentBefore.counted)
+check('ignored total is reported apart', sumExpenses(withSofa).ignored === spentBefore.ignored + 150000)
+check('rows without the flag count', sumExpenses([{ amount: 700 }, { amount: 300, ignored: true }]).counted === 700)
+await saveExpense({ ...sofa, ignored: false })
+check('clearing the flag counts the expense again', sumExpenses(await getExpensesForMonth(y, m)).counted === spentBefore.counted + 150000)
+await saveExpense({ ...sofa, ignored: true })
+
 // ── backup round-trip ──
 const dump = await exportAll()
 check('export envelope is version 1', dump.version === 1)
@@ -123,6 +136,7 @@ await saveExpense({ amount: 500, categoryId: 'altro', date: today })
 check('expense added before restore', (await getExpenses()).length === before + 1)
 await importAll(dump)
 check('importAll restores snapshot exactly', (await getExpenses()).length === before)
+check('ignored flag survives the round-trip', (await getExpenses()).find((x) => x.id === sofa.id)?.ignored === true)
 
 // ── month locks (budget snapshots) ──
 const shiftMonth = (yy, mm, d) => {

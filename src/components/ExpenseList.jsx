@@ -21,7 +21,7 @@ export default function ExpenseList() {
   const [search, setSearch] = useState('')
   const [detail, setDetail] = useState(null)
 
-  const { expenses, total } = useMonthExpenses(year, month)
+  const { expenses, total, ignoredTotal } = useMonthExpenses(year, month)
   const { map } = useCategories()
   const { reload, showToast, openExpenseForm, askConfirm } = useApp()
 
@@ -98,9 +98,14 @@ export default function ExpenseList() {
                     </span>
                     <span className="flex-1 min-w-0">
                       <span className="block truncate">{e.note || cat?.name || '—'}</span>
-                      <span className="block text-xs text-slate-500">{formatDate(e.date)}</span>
+                      <span className="block text-xs text-slate-500">
+                        {formatDate(e.date)}
+                        {e.ignored && <span className="text-sky-300"> · {t('expenses.ignored')}</span>}
+                      </span>
                     </span>
-                    <span className="font-semibold whitespace-nowrap">{formatEuro(e.amount)}</span>
+                    <span className={`font-semibold whitespace-nowrap ${e.ignored ? 'text-slate-500' : ''}`}>
+                      {formatEuro(e.amount)}
+                    </span>
                   </button>
                 </SwipeRow>
               </li>
@@ -113,6 +118,12 @@ export default function ExpenseList() {
         <span className="text-slate-400">{t('expenses.monthTotal')}</span>
         <span className="font-semibold">{formatEuro(total)}</span>
       </div>
+      {ignoredTotal > 0 && (
+        <div className="flex items-center justify-between px-1 -mt-2 text-xs text-slate-500">
+          <span>{t('expenses.ignoredTotal')}</span>
+          <span>{formatEuro(ignoredTotal)}</span>
+        </div>
+      )}
 
       {detail && (
         <ExpenseDetail

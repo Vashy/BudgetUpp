@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getExpensesForMonth } from '../db/queries.js'
 import { useApp } from '../state/app.jsx'
+import { sumExpenses } from '../utils/formatters.js'
 
 export function useMonthExpenses(year, month) {
   const { dataVersion } = useApp()
@@ -16,6 +17,6 @@ export function useMonthExpenses(year, month) {
     }
   }, [year, month, dataVersion])
 
-  const total = expenses.reduce((s, e) => s + e.amount, 0)
-  return { expenses, total }
+  const { counted: total, ignored: ignoredTotal } = sumExpenses(expenses)
+  return { expenses, total, ignoredTotal }
 }

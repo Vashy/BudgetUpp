@@ -61,8 +61,11 @@ Category names are **user-editable data rows**, not i18n keys — seeded with It
 
 ### store: `expenses`
 ```
-{ id, date: string (YYYY-MM-DD), amount: number, categoryId: string, note: string }
+{ id, date: string (YYYY-MM-DD), amount: number, categoryId: string, note: string, ignored: boolean }
 ```
+`ignored` = "Fuori budget": recorded and listed, but not subtracted from the budget (a big one-off paid with
+spare money). Rows without the field count as normal expenses.
+
 Ad-hoc / **variable** expenses only — the ones you log by hand. Fixed recurring costs live in
 `recurring_templates` and are NOT stored here (see [Recurrence model](#recurrence-model)).
 
@@ -98,7 +101,7 @@ in backups, so a file exported before v2 still imports.
 monthlyIncome  = Σ active incomes   amount / intervalMonths
 monthlyFixed   = Σ active recurring amount / intervalMonths
 monthlyBudget  = override(year, month) ?? (monthlyIncome − monthlyFixed)
-spentThisMonth = Σ expenses where date in current month   // variable expenses only
+spentThisMonth = Σ expenses where date in current month && !ignored   // variable expenses only
 remaining      = monthlyBudget − spentThisMonth
 ```
 
@@ -155,7 +158,7 @@ actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `
 2. **Primary card** — at least 35% of the screen:
    - Big number: `remaining` (€ left this month)
    - Dynamic color on `remaining / monthlyBudget`: green `≥ 50%`, orange `≥ 20% && < 50%`, red `< 20%` (incl. `remaining < 0`, over-budget)
-   - Subtitle: "spesi X€ su Y€"
+   - Subtitle: "spesi X€ su Y€", plus "+ Z€ fuori budget" when the month has ignored expenses
    - Linear progress bar
 3. **Secondary card** (3 stats): monthly income | monthly fixed costs | budget (`*` marks a month that's been manually overridden)
 4. **Latest expenses list** (max 10, link to full list):
@@ -173,7 +176,8 @@ actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `
   - Swipe left → delete (with confirm)
   - Swipe right → clone (opens prefilled form, date = today)
   - Tap → detail modal with Edit / Clone / Delete
-- Month total at the bottom
+- Month total at the bottom (ignored expenses excluded, their sum on a separate line when > 0)
+- Ignored expenses carry a "Fuori budget" label and a dimmed amount
 
 ### 3. Settings `/settings`
 
@@ -187,7 +191,8 @@ actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `
 
 ## QoL features
 
-- **Clone expense**: copies amount, category, note into a new expense with date = today. Available from the list (swipe), the detail modal, and the form via "Salva e clona" (saves current then reopens prefilled).
+- **Clone expense**: copies amount, category, note into a new expense with date = today. Available from the list (swipe), the detail modal, and the form via "Salva e clona" (saves current then reopens prefilled). The `ignored` flag is not copied.
+- **Expense outside the budget**: the "Fuori budget" toggle in the form sets `ignored`; editable at any time, also in locked months.
 - **Fixed costs**: income and recurring expenses carry a monthly cadence and feed the budget directly (income adds, fixed subtracts), amortized per month (see [Recurrence model](#recurrence-model)). They never appear in the expense list.
 - **Month navigation**: the `< >` arrows in the dashboard (and expenses list) inspect past/future months without changing the working "current" month.
 

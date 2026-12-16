@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getExpensesForMonth, getIncomes, getLock, getOverride, getRecurringTemplates } from '../db/queries.js'
-import { monthlyAmount } from '../utils/formatters.js'
+import { monthlyAmount, sumExpenses } from '../utils/formatters.js'
 import { useApp } from '../state/app.jsx'
 
 const EMPTY = {
@@ -11,6 +11,7 @@ const EMPTY = {
   monthlyBudget: 0,
   isOverridden: false,
   spentThisMonth: 0,
+  ignoredThisMonth: 0,
   remaining: 0,
   hasBudget: false,
   expenses: [],
@@ -21,7 +22,8 @@ const EMPTY = {
 //   monthlyIncome = Σ active income   amount / intervalMonths
 //   monthlyFixed  = Σ active recurring amount / intervalMonths
 //   monthlyBudget = override(year, month) ?? (monthlyIncome − monthlyFixed)
-//   remaining     = monthlyBudget − variable spent this month (ad-hoc expenses only)
+//   remaining     = monthlyBudget − variable spent this month (ad-hoc expenses only,
+//                   excluding those marked `ignored`)
 // A locked month takes income/fixed/budget from its snapshot (month_locks) instead of
 // the live rows; expenses are always live.
 export function useBudget(year, month) {
@@ -54,7 +56,7 @@ export function useBudget(year, month) {
         isOverridden = override != null
         monthlyBudget = isOverridden ? override : derivedBudget
       }
-      const spentThisMonth = expenses.reduce((s, e) => s + e.amount, 0)
+      const { counted: spentThisMonth, ignored: ignoredThisMonth } = sumExpenses(expenses)
       setState({
         loading: false,
         monthlyIncome,
@@ -63,6 +65,7 @@ export function useBudget(year, month) {
         monthlyBudget,
         isOverridden,
         spentThisMonth,
+        ignoredThisMonth,
         remaining: monthlyBudget - spentThisMonth,
         hasBudget: monthlyIncome > 0 || monthlyFixed > 0 || isOverridden,
         expenses,

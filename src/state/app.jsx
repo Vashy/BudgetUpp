@@ -18,8 +18,14 @@ export function AppProvider({ children }) {
     toastTimer.current = setTimeout(() => setToast(null), 2200)
   }, [])
 
-  const [expenseForm, setExpenseForm] = useState(null) // null | { prefill }
-  const openExpenseForm = useCallback((prefill = {}) => setExpenseForm({ prefill }), [])
+  // `id` changes on every open, so the form always remounts with fresh state (even when
+  // "Salva e clona" reopens it with an identical prefill).
+  const [expenseForm, setExpenseForm] = useState(null) // null | { prefill, id }
+  const expenseFormId = useRef(0)
+  const openExpenseForm = useCallback((prefill = {}) => {
+    expenseFormId.current += 1
+    setExpenseForm({ prefill, id: expenseFormId.current })
+  }, [])
   const closeExpenseForm = useCallback(() => setExpenseForm(null), [])
 
   // In-app replacement for window.confirm: `if (!(await askConfirm(msg, opts))) return`.

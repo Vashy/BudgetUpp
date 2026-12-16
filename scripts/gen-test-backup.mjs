@@ -40,7 +40,7 @@ await saveRecurringTemplate({ amount: 1399, categoryId: 'svago', note: 'Streamin
 await saveRecurringTemplate({ amount: 18000, categoryId: 'casa', note: 'Bollette luce e gas', intervalMonths: 2 })
 await saveRecurringTemplate({ amount: 48000, categoryId: 'trasporti', note: 'Assicurazione auto', intervalMonths: 12 })
 
-// ── variable expenses: [monthOffset, day, cents, categoryId, note] ──
+// ── variable expenses: [monthOffset, day, cents, categoryId, note, ignored?] ──
 const EXPENSES = [
   [-3, 2, 6420, 'spesa', 'Supermercato'],
   [-3, 5, 4500, 'trasporti', 'Benzina'],
@@ -62,8 +62,10 @@ const EXPENSES = [
   [-1, 13, 3500, 'salute', 'Visita'],
   [-1, 17, 7340, 'spesa', 'Supermercato'],
   [-1, 22, 2500, 'svago', 'Libri'],
+  [-1, 20, 145000, 'casa', 'Divano', true], // paid with spare money, outside the budget
   [-1, 28, 15000, 'altro', 'Regalo'],
   [0, 1, 6650, 'spesa', 'Supermercato'],
+  [0, 1, 89900, 'casa', 'Lavatrice', true],
   [0, 4, 4900, 'trasporti', 'Benzina'],
   [0, 7, 2300, 'cibo', 'Aperitivo'],
   [0, 11, 5980, 'abbigliamento', 'Maglione'],
@@ -72,11 +74,11 @@ const EXPENSES = [
   [0, 26, 4100, 'cibo', 'Cena fuori'],
 ]
 let written = 0
-for (const [d, day, amount, categoryId, note] of EXPENSES) {
+for (const [d, day, amount, categoryId, note, ignored] of EXPENSES) {
   if (d === 0 && day > td) continue // nothing in the future
   const [y, m] = shift(d)
   const date = `${y}-${pad(m)}-${pad(day)}`
-  await saveExpense({ date, amount, categoryId, note, createdAt: `${date}T12:00:00.000Z` })
+  await saveExpense({ date, amount, categoryId, note, ignored, createdAt: `${date}T12:00:00.000Z` })
   written++
 }
 

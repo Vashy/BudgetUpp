@@ -28,6 +28,7 @@
   "dashboard": {
     "remainingLabel": "Residuo del mese",
     "spentOf": "spesi {spent} su {limit}",
+    "ignoredSpent": "+ {amount} fuori budget",
     "income": "Entrate",
     "fixed": "Spese fisse",
     "budget": "Budget",
@@ -61,6 +62,8 @@
     "title": "Spese",
     "search": "Cerca nelle note…",
     "monthTotal": "Totale mese",
+    "ignored": "Fuori budget",
+    "ignoredTotal": "Fuori budget (non conteggiate)",
     "empty": "Nessuna spesa",
     "detail": "Dettaglio spesa",
     "deleteConfirm": "Eliminare questa spesa?"
@@ -74,6 +77,8 @@
     "time": "Ora",
     "note": "Nota",
     "notePlaceholder": "Descrizione (opzionale)",
+    "ignored": "Fuori budget",
+    "ignoredHint": "Registrata, ma non scalata dal budget del mese",
     "amountRequired": "Inserisci un importo"
   },
   "settings": {
