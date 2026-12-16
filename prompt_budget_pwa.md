@@ -169,7 +169,7 @@ actual variable spending. No cursor, no due date, no "Conferma ricorrenti", no `
 ### 2. Expenses `/expenses`
 
 - Month/year filter at top (default current month)
-- Live text search by note
+- Live text search by note **across every month**: replaces the month view while the box has text. Results newest first under month headings, 50 at a time with a "Carica altre" button; count and total of all matches on top. Clearing the box returns to the selected month
 - Reverse-chronological list (newest first)
 - Each row:
   - Category icon (colored), note, date, amount
@@ -375,6 +375,7 @@ src/
     Dashboard.jsx
     ExpenseForm.jsx        # add/edit expense
     ExpenseList.jsx
+    ExpenseRow.jsx         # swipeable row, shared by month view and search
     ExpenseDetail.jsx      # detail modal
     Stats.jsx              # spending by category, month / year
     CategoryDonut.jsx      # SVG donut used by Stats
@@ -390,6 +391,7 @@ src/
     useBudget.js           # computes remaining, monthlyBudget, etc.
     useExpenses.js
     useCategorySpending.js
+    useExpenseSearch.js
     useSettings.js
   i18n/
     index.jsx              # I18nProvider, useT(), setLocale

@@ -12,6 +12,7 @@ import {
   saveExpense,
   getExpenses,
   getExpensesForMonth,
+  searchExpenses,
   setOverride,
   getOverride,
   deleteCategory,
@@ -223,6 +224,22 @@ await unlockMonth(y, m)
 await saveRecurringTemplate({ ...vet, categoryId: 'gone' }) // orphan left by older versions
 const orphan = await getCategorySpending(y, m)
 check('orphaned recurring cost counts as Altro', orphan.total === cur.total + 2000 && orphan.rows.find((r) => r.id === 'altro')?.fixed === liveFixedNow + 2000)
+
+// ── search across every month ──
+for (const [date, note, createdAt, ignored] of [
+  ['2024-03-10', 'Caffè bar', '2024-03-10T08:00:00.000Z'],
+  ['2025-11-02', 'caffè', '2025-11-02T08:00:00.000Z'],
+  ['2025-11-02', 'CAFFÈ doppio', '2025-11-02T09:00:00.000Z', true],
+  ['garbage', 'caffè senza data', '2025-01-01T00:00:00.000Z'],
+  ['2025-12-01', 'Tè', '2025-12-01T08:00:00.000Z'],
+]) await saveExpense({ amount: 120, categoryId: 'altro', date, note, createdAt, ignored })
+const found = searchExpenses(await getExpenses(), '  caffè ')
+check(
+  'search spans months, any case, newest first, malformed date last',
+  found.map((x) => x.note).join('|') === 'CAFFÈ doppio|caffè|Caffè bar|caffè senza data',
+)
+check('search includes ignored expenses', found[0].ignored === true)
+check('blank search matches nothing', searchExpenses(await getExpenses(), '   ').length === 0)
 
 // ── reset ──
 await resetData()

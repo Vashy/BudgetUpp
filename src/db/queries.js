@@ -149,19 +149,32 @@ export async function getExpenses() {
   return (await getDB()).getAll('expenses')
 }
 
-// Expenses in a given year+month (month 1-12), newest first. Tie-break same-day rows by
-// createdAt (entry instant) so the latest-added shows on top; rows predating createdAt
-// (no field) sort last within their day.
+// Newest first. Tie-break same-day rows by createdAt (entry instant) so the latest-added
+// shows on top; rows predating createdAt (no field) sort last within their day, and rows
+// with a malformed date (only possible via import) sort last overall.
+function byNewest(a, b) {
+  const day = (e) => (/^\d{4}-\d{2}/.test(e.date) ? e.date : '')
+  const da = day(a), db = day(b)
+  if (da !== db) return da < db ? 1 : -1
+  const ca = a.createdAt || '', cb = b.createdAt || ''
+  return ca < cb ? 1 : ca > cb ? -1 : 0
+}
+
+// Pure: the expenses whose note contains `query` (case-insensitive), newest first.
+// A blank query matches nothing.
+export function searchExpenses(expenses, query) {
+  const q = query.trim().toLowerCase()
+  if (!q) return []
+  return expenses.filter((e) => (e.note || '').toLowerCase().includes(q)).sort(byNewest)
+}
+
+// Expenses in a given year+month (month 1-12), newest first.
 export async function getExpensesForMonth(year, month) {
   const prefix = monthPrefix(year, month)
   const all = await getExpenses()
   return all
     .filter((e) => String(e.date).slice(0, 7) === prefix)
-    .sort((a, b) => {
-      if (a.date !== b.date) return a.date < b.date ? 1 : -1
-      const ca = a.createdAt || '', cb = b.createdAt || ''
-      return ca < cb ? 1 : ca > cb ? -1 : 0
-    })
+    .sort(byNewest)
 }
 
 export async function saveExpense(exp) {

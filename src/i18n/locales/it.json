@@ -61,7 +61,11 @@
   },
   "expenses": {
     "title": "Spese",
-    "search": "Cerca nelle note…",
+    "search": "Cerca nelle note di tutti i mesi…",
+    "allMonths": "Tutti i mesi",
+    "resultsTotal": "Totale risultati ({count})",
+    "noResults": "Nessun risultato",
+    "loadMore": "Carica altre ({count})",
     "monthTotal": "Totale mese",
     "ignored": "Fuori budget",
     "ignoredTotal": "Fuori budget (non conteggiate)",
