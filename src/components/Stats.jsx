@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { MONTHS } from '../constants.js'
 import { useT } from '../i18n/index.jsx'
 import { useCategorySpending } from '../hooks/useCategorySpending.js'
 import { formatEuro, formatPercent } from '../utils/formatters.js'
+import CategoryDetail from './CategoryDetail.jsx'
 import CategoryDonut from './CategoryDonut.jsx'
+import SpendingSplit from './SpendingSplit.jsx'
 import ToggleRow from './ToggleRow.jsx'
 
 // Spending by category, variable plus recurring, for one month or one calendar year.
+// Tapping a donut slice highlights it; tapping a category in the list opens its detail.
 export default function Stats() {
   const t = useT()
   const now = new Date()
@@ -15,6 +18,7 @@ export default function Stats() {
   const [month, setMonth] = useState(now.getMonth() + 1) // 1-12
   const [includeIgnored, setIncludeIgnored] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
+  const [openCategory, setOpenCategory] = useState(null) // spending row shown in CategoryDetail
   const isYear = mode === 'year'
   const spending = useCategorySpending(year, isYear ? null : month, includeIgnored)
 
@@ -27,10 +31,35 @@ export default function Stats() {
     setYear(Math.floor(i / 12))
     setMonth((i % 12) + 1)
   }
+
+  // The detail replaces this page in the same scroller: start it at the top, and come back
+  // to where the list was.
+  const listScroll = useRef(0)
+  function openDetail(row) {
+    listScroll.current = window.scrollY
+    setOpenCategory(row)
+  }
+  useLayoutEffect(() => {
+    window.scrollTo(0, openCategory ? 0 : listScroll.current)
+  }, [openCategory])
+
   const toggleSelected = (id) => setSelectedId((cur) => (cur === id ? null : id))
 
   const periodLabel = isYear ? String(year) : `${MONTHS[month - 1]} ${year}`
   const navBtn = 'w-9 h-9 rounded-full bg-slate-800 text-xl leading-none flex items-center justify-center'
+
+  if (openCategory) {
+    return (
+      <CategoryDetail
+        category={openCategory}
+        year={year}
+        month={isYear ? null : month}
+        periodLabel={periodLabel}
+        includeIgnored={includeIgnored}
+        onBack={() => setOpenCategory(null)}
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -71,6 +100,7 @@ export default function Stats() {
             label={t('stats.chartLabel', { period: periodLabel })}
             selectedId={selectedId}
             onSelect={toggleSelected}
+            onOpen={openDetail}
           />
         ) : (
           <p className="text-slate-500 text-sm py-10 text-center">{t('stats.empty')}</p>
@@ -79,7 +109,7 @@ export default function Stats() {
   )
 }
 
-function Breakdown({ spending, isYear, label, selectedId, onSelect }) {
+function Breakdown({ spending, isYear, label, selectedId, onSelect, onOpen }) {
   const t = useT()
   const { rows, total, fixedTotal, fixedMonths } = spending
   const selected = rows.find((r) => r.id === selectedId) // gone from this period ⇒ no selection
@@ -94,16 +124,7 @@ function Breakdown({ spending, isYear, label, selectedId, onSelect }) {
           <span className="text-xl font-bold whitespace-nowrap">{formatEuro(selected ? selected.amount : total)}</span>
           {selected && <span className="text-xs text-slate-400">{formatPercent(selected.share)}</span>}
         </CategoryDonut>
-        <div className="grid grid-cols-2 gap-2 text-sm text-center">
-          <div>
-            <p className="text-slate-400">{t('stats.variable')}</p>
-            <p className="font-semibold">{formatEuro(total - fixedTotal)}</p>
-          </div>
-          <div>
-            <p className="text-slate-400">{t('stats.recurring')}</p>
-            <p className="font-semibold">{formatEuro(fixedTotal)}</p>
-          </div>
-        </div>
+        <SpendingSplit total={total} fixedTotal={fixedTotal} />
         {isYear && fixedTotal > 0 && (
           <p className="text-xs text-slate-500 text-center">
             {first === last
@@ -117,8 +138,7 @@ function Breakdown({ spending, isYear, label, selectedId, onSelect }) {
         {rows.map((r) => (
           <li key={r.id}>
             <button
-              onClick={() => onSelect(r.id)}
-              aria-pressed={selected?.id === r.id}
+              onClick={() => onOpen(r)}
               className={`w-full flex items-center gap-3 p-3 text-left ${selected?.id === r.id ? 'bg-slate-700/60' : ''}`}
             >
               <span
@@ -140,6 +160,7 @@ function Breakdown({ spending, isYear, label, selectedId, onSelect }) {
                   <span className="block h-full rounded-full" style={{ width: `${r.share * 100}%`, backgroundColor: r.color }} />
                 </span>
               </span>
+              <span className="text-slate-500 text-xl leading-none" aria-hidden="true">›</span>
             </button>
           </li>
         ))}

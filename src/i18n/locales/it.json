@@ -84,6 +84,9 @@
     "recurringMonth": "Spese ricorrenti conteggiate solo per {month}",
     "includeIgnored": "Includi spese fuori budget",
     "chartLabel": "Spese per categoria, {period}",
+    "oneMonth": "1 mese",
+    "manyMonths": "{count} mesi",
+    "varied": "importo variato",
     "empty": "Nessuna spesa in questo periodo"
   },
   "form": {

@@ -27,6 +27,7 @@ import {
   unlockMonth,
   saveCategory,
   getCategorySpending,
+  getCategoryDetail,
 } from '../src/db/queries.js'
 import { exportAll, importAll, validateBackup } from '../src/db/backup.js'
 import { resetData } from '../src/db/db.js'
@@ -213,6 +214,30 @@ check('year covers first data month (or January) to now', yearStats.fixedMonths[
 const nextYear = await getCategorySpending(y + 1)
 check('a future year has no recurring costs', nextYear.total === 0 && nextYear.rows.length === 0)
 
+// ── one category in detail: always adds up to its spending row ──
+// True when every category row of the period matches its own detail.
+async function detailsMatch(year, month, opts) {
+  const { rows } = await getCategorySpending(year, month, opts)
+  for (const r of rows) {
+    const d = await getCategoryDetail(r.id, year, month, opts)
+    const listed = d.expenses.reduce((s, x) => s + x.amount, 0) + d.fixedCosts.reduce((s, c) => s + c.total, 0)
+    if (d.total !== r.amount || d.fixedTotal !== r.fixed || listed !== r.amount) return false
+  }
+  return rows.length > 0
+}
+check('detail matches its row: unlocked month', await detailsMatch(y, m))
+check('detail matches its row: locked month', await detailsMatch(py, pm))
+check('detail matches its row: year', await detailsMatch(y, null))
+check('detail matches its row: with ignored expenses', (await detailsMatch(y, m, { includeIgnored: true })) && (await detailsMatch(y, null, { includeIgnored: true })))
+const sofaShown = async (opts) => (await getCategoryDetail('casa', y, m, opts)).expenses.some((x) => x.id === sofa.id)
+check('detail lists ignored expenses only when included', !(await sofaShown()) && (await sofaShown({ includeIgnored: true })))
+const prevDetail = await getCategoryDetail('altro', py, pm)
+check('locked month detail keeps the deleted rent, largest cost first', prevDetail.fixedCosts.map((c) => `${c.note} ${c.total}`).join() === 'Affitto 80000,Assicurazione 10000')
+const newestFirst = (await getCategoryDetail('altro', y, null)).expenses
+check('detail expenses are newest first', newestFirst.length > 1 && newestFirst.every((x, i, a) => !i || a[i - 1].date >= x.date))
+const none = await getCategoryDetail('salute', y, m)
+check('detail of an unused category is empty', none.total === 0 && none.expenses.length === 0 && none.fixedCosts.length === 0)
+
 const pets = await saveCategory({ name: 'Animali', icon: '🐶', color: '#eab308' })
 const vet = await saveRecurringTemplate({ amount: 24000, categoryId: pets.id, note: 'Assicurazione cane', intervalMonths: 12 })
 await lockMonths(y, m)
@@ -220,10 +245,12 @@ await deleteCategory(pets.id)
 check('deleted category: recurring cost reassigned to Altro', (await getRecurringTemplates()).find((r) => r.id === vet.id).categoryId === 'altro')
 check('deleted category: snapshot unchanged', (await getLock(y, m)).fixed.some((r) => r.categoryId === pets.id && r.categoryName === 'Animali'))
 check('locked month still shows the deleted category', (await getCategorySpending(y, m)).rows.some((r) => r.name === 'Animali' && r.amount === 2000))
+check('detail works for a deleted category in a locked month', (await getCategoryDetail(pets.id, y, m)).fixedCosts[0]?.note === 'Assicurazione cane' && (await detailsMatch(y, m)))
 await unlockMonth(y, m)
 await saveRecurringTemplate({ ...vet, categoryId: 'gone' }) // orphan left by older versions
 const orphan = await getCategorySpending(y, m)
 check('orphaned recurring cost counts as Altro', orphan.total === cur.total + 2000 && orphan.rows.find((r) => r.id === 'altro')?.fixed === liveFixedNow + 2000)
+check('orphaned recurring cost is listed under Altro', (await getCategoryDetail('altro', y, m)).fixedCosts.some((c) => c.id === vet.id) && (await detailsMatch(y, m)))
 
 // ── search across every month ──
 for (const [date, note, createdAt, ignored] of [
@@ -247,6 +274,18 @@ check('resetData clears expenses', (await getExpenses()).length === 0)
 check('resetData clears incomes', (await getIncomes()).length === 0)
 check('resetData re-seeds 8 categories', (await getCategories()).length === 8)
 check('resetData clears month locks', (await getAllLocks()).length === 0)
+
+// ── recurring costs over a year: one line per cost, summed across locked months ──
+const ly = y - 1 // fully in the past, so it counts only its locked months and those after data starts
+await saveExpense({ amount: 100, categoryId: 'casa', date: `${ly}-11-05` })
+const lease = await saveRecurringTemplate({ amount: 80000, categoryId: 'casa', note: 'Affitto', intervalMonths: 1 })
+await saveRecurringTemplate({ amount: 60000, categoryId: 'casa', note: 'Polizza', intervalMonths: 12 })
+await lockMonths(ly, 11)
+await saveRecurringTemplate({ ...lease, amount: 85000, note: 'Affitto nuovo' })
+const merged = (await getCategoryDetail('casa', ly)).fixedCosts
+check('year detail merges a cost whose amount changed', merged.length === 2 && merged[0].total === 165000 && merged[0].months === 2 && merged[0].varied && merged[0].note === 'Affitto nuovo')
+check('year detail: an unchanged cost is not marked varied', merged[1].total === 10000 && merged[1].amount === 60000 && merged[1].months === 2 && !merged[1].varied)
+await resetData()
 
 // ── reorder ──
 check('seeded categories sorted by order (cibo first)', (await getCategories())[0].id === 'cibo')

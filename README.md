@@ -22,7 +22,7 @@ An expense can be marked **fuori budget** (`ignored`): it stays in the list but 
 `remaining`. Meant for big one-off purchases paid with spare money.
 
 The **Statistiche** tab shows spending by category for a month or a calendar year, recurring costs included
-at their monthly share.
+at their monthly share. Tap a category to see the expenses and recurring costs behind its total.
 
 ## Development
 

@@ -369,25 +369,20 @@ export async function unlockMonth(year, month) {
 }
 
 // ── spending by category ─────────────────────────────────────────────────────────
-// Pure: total cents per category, from expenses plus the recurring costs of each month in
-// `fixedMonths` ([year, month] pairs). Recurring costs use their per-month amortized
-// cents, read from the snapshot when that month is locked, so totals match the budget.
-// A category that no longer exists falls back to the snapshot's copy, then to Altro.
-function groupByCategory({ expenses, fixedMonths, templates, locks, categories }) {
+// Pure: every amount that counts as spending, as { category, amount } plus either the
+// `expense` it comes from or, for recurring costs, the `fixed` cost. There is one fixed
+// entry per cost and month in `fixedMonths` ([year, month] pairs, oldest first), worth its
+// per-month amortized cents, read from the snapshot when that month is locked, so totals
+// match the budget. A category that no longer exists falls back to the snapshot's copy,
+// then to Altro.
+function spendingEntries({ expenses, fixedMonths, templates, locks, categories }) {
   const live = Object.fromEntries(categories.map((c) => [c.id, c]))
   const altro = live[ALTRO_ID] ?? { id: ALTRO_ID, name: 'Altro', icon: '📦', color: '#64748b' }
   const lockById = Object.fromEntries(locks.map((l) => [l.id, l]))
-  const rows = new Map()
-  function add(cat, amount, isFixed) {
-    if (!rows.has(cat.id)) {
-      rows.set(cat.id, { id: cat.id, name: cat.name, icon: cat.icon, color: cat.color, amount: 0, fixed: 0 })
-    }
-    const row = rows.get(cat.id)
-    row.amount += amount
-    if (isFixed) row.fixed += amount
-  }
+  const entries = expenses.map((e) => ({ category: live[e.categoryId] ?? altro, amount: e.amount, expense: e }))
+  const addFixed = (category, amount, id, { note, amount: fullAmount, intervalMonths }) =>
+    entries.push({ category, amount, fixed: { id, note, amount: fullAmount, intervalMonths } })
 
-  for (const e of expenses) add(live[e.categoryId] ?? altro, e.amount, false)
   const active = templates.filter((tp) => tp.active)
   for (const [y, m] of fixedMonths) {
     const lock = lockById[monthPrefix(y, m)]
@@ -396,28 +391,23 @@ function groupByCategory({ expenses, fixedMonths, templates, locks, categories }
         const frozen = r.categoryName
           ? { id: r.categoryId, name: r.categoryName, icon: r.categoryIcon, color: r.categoryColor }
           : altro
-        add(live[r.categoryId] ?? frozen, r.monthlyAmount, true)
+        addFixed(live[r.categoryId] ?? frozen, r.monthlyAmount, r.sourceId, r)
       }
     } else {
-      for (const tp of active) add(live[tp.categoryId] ?? altro, monthlyAmount(tp.amount, tp.intervalMonths), true)
+      for (const tp of active) {
+        addFixed(live[tp.categoryId] ?? altro, monthlyAmount(tp.amount, tp.intervalMonths), tp.id, tp)
+      }
     }
   }
-
-  const list = [...rows.values()].filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
-  const total = list.reduce((s, r) => s + r.amount, 0)
-  return {
-    total,
-    fixedTotal: list.reduce((s, r) => s + r.fixed, 0),
-    rows: list.map((r) => ({ ...r, share: r.amount / total })),
-  }
+  return entries
 }
 
-// Spending by category for one month, or for a calendar year when `month` is null.
+// Spending entries for one month, or for a calendar year when `month` is null.
 // A month always includes its recurring costs, like the Dashboard. A year includes them
 // from the first month with data (or any locked month) up to the current month, so months
 // before the app was in use, or still to come, don't add costs. Expenses marked `ignored`
 // are left out unless `includeIgnored`; `ignoredTotal` reports them either way.
-export async function getCategorySpending(year, month = null, { includeIgnored = false } = {}) {
+async function loadSpending(year, month, includeIgnored) {
   const db = await getDB()
   const [all, templates, overrides, categories, locks] = await Promise.all(
     ['expenses', 'recurring_templates', 'monthly_overrides', 'categories', 'month_locks'].map((s) => db.getAll(s)),
@@ -436,7 +426,7 @@ export async function getCategorySpending(year, month = null, { includeIgnored =
     })
   }
   return {
-    ...groupByCategory({
+    entries: spendingEntries({
       expenses: includeIgnored ? inPeriod : inPeriod.filter((e) => !e.ignored),
       fixedMonths: months.map((m) => [year, m]),
       templates,
@@ -445,5 +435,53 @@ export async function getCategorySpending(year, month = null, { includeIgnored =
     }),
     fixedMonths: months, // month numbers whose recurring costs are counted
     ignoredTotal: sumExpenses(inPeriod).ignored,
+  }
+}
+
+// Total cents per category over a period (see loadSpending), largest first.
+export async function getCategorySpending(year, month = null, { includeIgnored = false } = {}) {
+  const { entries, fixedMonths, ignoredTotal } = await loadSpending(year, month, includeIgnored)
+  const rows = new Map()
+  for (const { category: c, amount, fixed } of entries) {
+    if (!rows.has(c.id)) rows.set(c.id, { id: c.id, name: c.name, icon: c.icon, color: c.color, amount: 0, fixed: 0 })
+    const row = rows.get(c.id)
+    row.amount += amount
+    if (fixed) row.fixed += amount
+  }
+  const list = [...rows.values()].filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
+  const total = list.reduce((s, r) => s + r.amount, 0)
+  return {
+    total,
+    fixedTotal: list.reduce((s, r) => s + r.fixed, 0),
+    rows: list.map((r) => ({ ...r, share: r.amount / total })),
+    fixedMonths,
+    ignoredTotal,
+  }
+}
+
+// What makes up one getCategorySpending row: its expenses, newest first, and its recurring
+// costs, one line each with the `total` over the `months` counted. A cost's note, amount
+// and cadence are those of the latest month; `varied` marks one whose amount or cadence
+// changed between locked months.
+export async function getCategoryDetail(categoryId, year, month = null, { includeIgnored = false } = {}) {
+  const { entries } = await loadSpending(year, month, includeIgnored)
+  const own = entries.filter((e) => e.category.id === categoryId)
+  const costs = new Map()
+  for (const { amount, fixed } of own) {
+    if (!fixed) continue
+    const prev = costs.get(fixed.id)
+    costs.set(fixed.id, {
+      ...fixed,
+      total: (prev?.total ?? 0) + amount,
+      months: (prev?.months ?? 0) + 1,
+      varied: !!prev && (prev.varied || prev.amount !== fixed.amount || prev.intervalMonths !== fixed.intervalMonths),
+    })
+  }
+  const fixedCosts = [...costs.values()].sort((a, b) => b.total - a.total)
+  return {
+    total: own.reduce((s, e) => s + e.amount, 0),
+    fixedTotal: fixedCosts.reduce((s, c) => s + c.total, 0),
+    fixedCosts,
+    expenses: own.filter((e) => e.expense).map((e) => e.expense).sort(byNewest),
   }
 }
